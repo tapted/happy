@@ -43,6 +43,7 @@ static constexpr StaticStatus::Config kLastWillCfg = {
 
 LastWillStatus::LastWillStatus()
     : StaticStatus(HAPPY::Device::kStatusIdentifier, "Device Status", "online", kLastWillCfg) {
+  clear_flag(RETAIN_STATE);
 }
 
 }  // namespace HAPPY::Entities
