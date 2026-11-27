@@ -1,6 +1,6 @@
 #pragma once
 
-#include "espbase/stack_json/buffer.hpp"
+#include "stack_json/buffer.hpp"
 #include "happy/entity.hpp"
 
 namespace HAPPY::Entities {

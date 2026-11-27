@@ -1,6 +1,6 @@
 #include "happy/entities/status.hpp"
 
-#include "espbase/stack_json/json.hpp"
+#include "stack_json/json.hpp"
 #include "happy/device.hpp"
 
 namespace HAPPY::Entities {

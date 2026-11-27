@@ -3,8 +3,8 @@
 #include <type_traits>
 
 #include "espbase/main_loop.hpp"
-#include "espbase/stack_json/buffer.hpp"
-#include "espbase/stack_json/printer.hpp"
+#include "stack_json/buffer.hpp"
+#include "stack_json/printer.hpp"
 #include "happy/entities/sensor.hpp"
 
 namespace HAPPY::Entities {

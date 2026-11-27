@@ -2,7 +2,7 @@
 
 #include <esp_log.h>
 
-#include "espbase/stack_json/json.hpp"
+#include "stack_json/json.hpp"
 
 namespace HAPPY::Entities {
 

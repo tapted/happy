@@ -16,7 +16,7 @@ esp_app_desc_t* esp_app_get_description() {
 #include <esp_log.h>
 
 #include "espbase/mac_address.hpp"
-#include "espbase/stack_json/json.hpp"
+#include "stack_json/json.hpp"
 #include "happy/entity.hpp"
 
 namespace HAPPY {

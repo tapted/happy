@@ -13,7 +13,7 @@
 #include <time.h>
 
 #include "espbase/esp_result.hpp"
-#include "espbase/stack_json/buffer.hpp"
+#include "stack_json/buffer.hpp"
 
 extern size_t system_diagnostic_free_iram_at_boot;
 size_t system_diagnostic_free_iram_at_boot = 0;

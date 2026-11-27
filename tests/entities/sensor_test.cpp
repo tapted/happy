@@ -3,8 +3,8 @@
 #include <ArduinoJson.h>
 #include <gtest/gtest.h>
 
-#include "espbase/stack_json/buffer.hpp"
-#include "espbase/stack_json/pretty_buffer.hpp"
+#include "stack_json/buffer.hpp"
+#include "stack_json/pretty_buffer.hpp"
 #include "happy_test_harness.hpp"
 
 namespace HAPPY::Test {

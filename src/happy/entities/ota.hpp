@@ -1,7 +1,7 @@
 #pragma once
 
 #include "espbase/esp_task.hpp"
-#include "espbase/stack_json/buffer.hpp"
+#include "stack_json/buffer.hpp"
 #include "happy/entities/button.hpp"
 #include "happy/entities/sensor.hpp"
 #include "happy/entities/text.hpp"

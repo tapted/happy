@@ -4,7 +4,7 @@
 #include <mqtt_client.h>
 #include <mutex>
 
-#include "espbase/stack_json/buffer.hpp"
+#include "stack_json/buffer.hpp"
 #include "happy/entity.hpp"
 
 #ifdef __x86_64__
