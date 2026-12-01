@@ -7,11 +7,7 @@
 #include "stack_json/buffer.hpp"
 #include "happy/entity.hpp"
 
-#ifdef __x86_64__
-#include "espbase/stdlib_main_loop.hpp"
-#else
 #include "espbase/main_loop.hpp"
-#endif
 
 namespace HAPPY::Transports {
 

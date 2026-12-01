@@ -56,6 +56,15 @@ typedef struct esp_mqtt_client_config_t {
       const char* password;
     } authentication;
   } credentials;
+  struct {
+    struct {
+      const char* topic;
+      const char* msg;
+      int msg_len;
+      int qos;
+      int retain;
+    } last_will;
+  } session;
 } esp_mqtt_client_config_t;
 
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t* config);

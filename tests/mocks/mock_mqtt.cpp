@@ -1,6 +1,6 @@
 #include "mocks/mock_mqtt.hpp"
 
-#include "espbase/stdlib_main_loop.hpp"
+#include "espbase/main_loop.hpp"
 #include "happy/transports/mqtt_device.hpp"
 
 namespace HAPPY::Test {

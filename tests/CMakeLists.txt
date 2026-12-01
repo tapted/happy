@@ -28,6 +28,10 @@ FetchContent_MakeAvailable(ArduinoJson)
 
 enable_testing()
 
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/emulated espbase_emulated)
+
+set(STACK_JSON_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../../managed_components/stack_json/src")
+
 add_executable(happy_tests
     mocks/mock_mqtt.cpp
     entities/sensor_test.cpp
@@ -35,24 +39,22 @@ add_executable(happy_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/transports/mqtt_device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/sensor.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/emulated/espbase/nvs_store.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src/espbase/mac_address.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src/espbase/stack_json/document.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src/espbase/stack_json/buffer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src/espbase/stack_json/printer.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src/espbase/stack_json/pretty_buffer.cpp
+    ${STACK_JSON_SRC}/stack_json/document.cpp
+    ${STACK_JSON_SRC}/stack_json/buffer.cpp
+    ${STACK_JSON_SRC}/stack_json/parser.cpp
+    ${STACK_JSON_SRC}/stack_json/printer.cpp
+    ${STACK_JSON_SRC}/stack_json/pretty_buffer.cpp
 )
 
 target_include_directories(happy_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
     ${CMAKE_CURRENT_SOURCE_DIR}/../emulated/esp-idf/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/emulated/esp-idf/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/emulated
+    ${STACK_JSON_SRC}
 )
 
 target_link_libraries(happy_tests PRIVATE
+    espbase_emulated
     gtest_main
     ArduinoJson
 )
