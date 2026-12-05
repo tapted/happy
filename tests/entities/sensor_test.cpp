@@ -3,9 +3,9 @@
 #include <ArduinoJson.h>
 #include <gtest/gtest.h>
 
+#include "happy_test_harness.hpp"
 #include "stack_json/buffer.hpp"
 #include "stack_json/pretty_buffer.hpp"
-#include "happy_test_harness.hpp"
 
 namespace HAPPY::Test {
 
@@ -16,18 +16,23 @@ static size_t get_current_value(void*, sjson::Buffer& buffer) {
   return buffer.write(current_val);
 }
 
+static constexpr HAPPY::Entities::Sensor::Config kTempSensorCfg = {
+    .device_class = "temperature",
+    .unit_of_measurement = "°C",
+    .icon = "mdi:thermometer",
+    .entity_category = "diagnostic",
+    .get_value = get_current_value,
+};
+
+static constexpr HAPPY::Entities::Sensor::Config kUptimeSensorCfg = {
+    .device_class = "duration",
+    .unit_of_measurement = "s",
+    .get_value = get_current_value,
+};
+
 TEST_F(SensorEntityTest, Payload) {
   current_val = "23.5";
-  HAPPY::Entities::Sensor sensor(device_, "temperature", "Temperature",
-                                 {
-                                     .device_class = "temperature",
-                                     .unit_of_measurement = "°C",
-                                     .icon = "mdi:thermometer",
-                                     .entity_category = "diagnostic",
-                                     .get_value = get_current_value,
-                                 });
-
-  // connect_and_pump_until_idle();
+  HAPPY::Entities::Sensor sensor("temperature", "Temperature", kTempSensorCfg);
 
   sjson::StackBuffer<1024> buffer;
   sjson::PrettyBuffer pretty(buffer, 2);
@@ -55,14 +60,7 @@ TEST_F(SensorEntityTest, Payload) {
 
 TEST_F(SensorEntityTest, DiscoveryAndInitialStatePublication) {
   current_val = "23.5";
-  HAPPY::Entities::Sensor sensor(device_, "temperature", "Temperature",
-                                 {
-                                     .device_class = "temperature",
-                                     .unit_of_measurement = "°C",
-                                     .icon = "mdi:thermometer",
-                                     .entity_category = "diagnostic",
-                                     .get_value = get_current_value,
-                                 });
+  HAPPY::Entities::Sensor sensor("temperature", "Temperature", kTempSensorCfg);
 
   // Connect and drive the MQTT state machine until all packets are sent and ACKed
   connect_and_pump_until_idle();
@@ -107,12 +105,7 @@ TEST_F(SensorEntityTest, DiscoveryAndInitialStatePublication) {
 
 TEST_F(SensorEntityTest, StateUpdateOnRequestPublish) {
   current_val = "10";
-  HAPPY::Entities::Sensor sensor(device_, "uptime", "Uptime",
-                                 {
-                                     .device_class = "duration",
-                                     .unit_of_measurement = "s",
-                                     .get_value = get_current_value,
-                                 });
+  HAPPY::Entities::Sensor sensor("uptime", "Uptime", kUptimeSensorCfg);
 
   connect_and_pump_until_idle();
 

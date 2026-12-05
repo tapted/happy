@@ -9,8 +9,8 @@
 #include <string>
 
 #include "espbase/nvs_store.hpp"
-#include "stack_json/json.hpp"
 #include "espbase/trampoline.hpp"
+#include "stack_json/json.hpp"
 
 namespace HAPPY::Entities {
 
@@ -46,6 +46,19 @@ static void perform_ota(const char* url, const char* new_version_str) {
   } else {
     ESP_LOGE(TAG, "OTA Failed: %s", esp_err_to_name(ret));
   }
+}
+
+const char* OtaController::read_current_version(char (&buf)[64]) const {
+  auto store = NvsStore::open(NAMESPACE, NVS_READONLY);
+  if (store && store->get_string("version", buf, sizeof(buf))) {
+    return buf;
+  }
+  return base_version_;
+}
+
+size_t OtaController::get_current_version(sjson::Buffer& buffer) const {
+  char buf[64]{};
+  return buffer.write(read_current_version(buf));
 }
 
 // static
@@ -103,58 +116,70 @@ void OtaController::ota_step(EspTask<OtaController>& task) {
     return;
   }
 
-  if (new_version != self->current_version_) {
-    ESP_LOGI(TAG, "New version found! Upgrading from %s to %s", self->current_version_.c_str(),
+  char current_buf[64]{};
+  const char* current_version = self->read_current_version(current_buf);
+  if (new_version != current_version) {
+    ESP_LOGI(TAG, "New version found! Upgrading from %s to %s", current_version,
              new_version.c_str());
 
     std::string bin_url = scheme + host + slash + image;
     perform_ota(bin_url.c_str(), new_version.c_str());
   } else {
-    ESP_LOGI(TAG, "Firmware is up to date (%s).", self->current_version_.c_str());
+    ESP_LOGI(TAG, "Firmware is up to date (%s).", current_version);
   }
 }
 
-OtaController::OtaController(Device& device, const char* base_version)
-    : current_version_(base_version),
-      server_url_(device, "ota_server", "OTA Server IP", {.icon = "mdi:server-network"}),
+static constexpr TextBase::Config kServerUrlCfg = {
+    .icon = "mdi:server-network",
+};
+
+static constexpr TextBase::Config kProjectNameCfg = {
+    .icon = "mdi:application-brackets",
+};
+
+static constexpr Sensor::Config kBaseVersionCfg = {
+    .icon = "mdi:tag-outline",
+    .get_value =
+        [](void*, sjson::Buffer& buffer) {
+          return buffer.write(esp_app_get_description()->version);
+        },
+};
+
+OtaController::OtaController(const char* base_version)
+    : base_version_(base_version),
+      server_url_("ota_server", "OTA Server IP", kServerUrlCfg),
       // TODO: default this to esp_app_get_description()->project_name
-      project_name_(device, "ota_project", "OTA Project Name",
-                    {.icon = "mdi:application-brackets"}),
-      update_btn_(device, "ota_trigger", "Check & Apply Update",
-                  {
-                      .icon = "mdi:cellphone-arrow-down",
-                      .on_press = trampoline<&OtaController::ota_trigger>(),
-                  },
+      project_name_("ota_project", "OTA Project Name", kProjectNameCfg),
+      update_btn_("ota_trigger", "Check & Apply Update",
+                  []() -> const Button::Config& {
+                    static constexpr Button::Config cfg = {
+                        .icon = "mdi:cellphone-arrow-down",
+                        .on_press = trampoline<&OtaController::ota_trigger>(),
+                    };
+                    return cfg;
+                  }(),
                   this),
-      current_version_sensor_(device, "current_version", "Running Firmware Version",
-                              {
-                                  .icon = "mdi:tag-check",
-                                  .get_value = trampoline<&OtaController::get_current_version>(),
-                              },
+      current_version_sensor_("current_version", "Running Firmware Version",
+                              []() -> const Sensor::Config& {
+                                static constexpr Sensor::Config cfg = {
+                                    .icon = "mdi:tag-check",
+                                    .get_value = trampoline<&OtaController::get_current_version>(),
+                                };
+                                return cfg;
+                              }(),
                               this),
-      base_version_sensor_(device, "base_version", "Compiled Base Version",
-                           {
-                               .icon = "mdi:tag-outline",
-                               .get_value =
-                                   [](void*, sjson::Buffer& buffer) {
-                                     return buffer.write(esp_app_get_description()->version);
-                                   },
-                           }) {
-  // Load the dynamically installed version from NVS if it exists.
-  auto store = NvsStore::open(NAMESPACE, NVS_READONLY);
-  if (store) {
-    char buf[64]{};
-    if (store->get_string("version", buf, sizeof(buf))) {
-      current_version_ = buf;  // Overwrite the base version.
-    }
-  }
-  ESP_LOGI(TAG, "OTA Controller initialized. Current version: %s", current_version_.c_str());
+      base_version_sensor_("base_version", "Compiled Base Version", kBaseVersionCfg) {
+  char buf[64]{};
+  ESP_LOGI(TAG, "OTA Controller initialized. Current version: %s", read_current_version(buf));
 }
 
 void OtaController::ota_trigger(const Button&) {
   ESP_LOGI("HAPPY_OTA", "Saw ota_trigger. Starting OTA task...");
+  if (!ota_task_) {
+    ota_task_ = std::make_unique<EspTask<OtaController>>();
+  }
   ota_task_
-      .start(
+      ->start(
           {
               .name = "ota_task",
               .stack_size = 4096,

@@ -6,6 +6,8 @@
 #include "happy/transports/mqtt_device.hpp"
 #include "mocks/mock_mqtt.hpp"
 
+extern HAPPY::Transports::MqttDevice happy_test_mqtt_device;
+
 namespace HAPPY::Test {
 
 class HappyIntegrationTestHarness : public ::testing::Test {
@@ -18,11 +20,20 @@ class HappyIntegrationTestHarness : public ::testing::Test {
       .sw_version = "1.0.0",
   };
 
-  HAPPY::Transports::MqttDevice device_{device_config_};
+  HAPPY::Transports::MqttDevice& device_ = happy_test_mqtt_device;
 
-  void SetUp() override { MockMqtt::instance().reset(); }
+  void SetUp() override {
+    device_.end();
+    device_.set_config(device_config_);
+    MockMqtt::instance().reset();
+    EXPECT_EQ(device_.entity_count(), 0u);
+  }
 
-  void TearDown() override { MockMqtt::instance().reset(); }
+  void TearDown() override {
+    device_.end();
+    MockMqtt::instance().reset();
+    EXPECT_EQ(device_.entity_count(), 0u);
+  }
 
   void start_device_and_connect() {
     esp_mqtt_client_config_t mqtt_cfg = {};

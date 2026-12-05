@@ -1,21 +1,19 @@
 #include "happy/entities/status.hpp"
 
-#include "stack_json/json.hpp"
 #include "happy/device.hpp"
+#include "stack_json/json.hpp"
 
 namespace HAPPY::Entities {
 
-StaticStatus::StaticStatus(Device& device, const char* object_id, const char* name,
-                           const char* initial_state, Config config)
-    : Entity(device,
-             {
-                 .domain = "sensor",
-                 .object_id = object_id,
-                 .name = name,
-                 .retain_state = true,
-                 .expects_commands = false,
-             }),
-      config_(std::move(config)),
+StaticStatus::StaticStatus(const char* object_id, const char* name, const char* initial_state,
+                           const Config& config)
+    : Entity({
+          .object_id = object_id,
+          .name = name,
+          .retain_state = true,
+          .expects_commands = false,
+      }),
+      config_(config),
       current_state_(initial_state) {
 }
 
@@ -39,8 +37,12 @@ bool StaticStatus::get_discovery_payload(sjson::Buffer& buffer) {
   return this->emit_with_base_config(buffer, builder);
 }
 
-LastWillStatus::LastWillStatus(Device& device)
-    : StaticStatus(device, HAPPY::Device::kStatusIdentifier, "Device Status", "online",
-                   {.icon = "mdi:check-network"}) {
+static constexpr StaticStatus::Config kLastWillCfg = {
+    .icon = "mdi:check-network",
+};
+
+LastWillStatus::LastWillStatus()
+    : StaticStatus(HAPPY::Device::kStatusIdentifier, "Device Status", "online", kLastWillCfg) {
 }
+
 }  // namespace HAPPY::Entities

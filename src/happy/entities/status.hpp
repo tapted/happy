@@ -11,8 +11,12 @@ class StaticStatus : public Entity {
     const char* entity_category = "diagnostic";
   };
 
-  StaticStatus(Device& device, const char* object_id, const char* name, const char* initial_state,
-               Config config);
+  StaticStatus(const char* object_id, const char* name, const char* initial_state,
+               const Config& config);
+  StaticStatus(const char* object_id, const char* name, const char* initial_state,
+               const Config&& config) = delete;
+
+  const char* domain() const override { return "sensor"; }
 
   // Update the state using a string literal pointer
   void set_state(const char* new_state);
@@ -22,13 +26,13 @@ class StaticStatus : public Entity {
   size_t get_state_payload(sjson::Buffer& buffer) override;
 
  private:
-  Config config_;
+  const Config& config_;
   const char* current_state_;
 };
 
 class LastWillStatus : public StaticStatus {
  public:
-  explicit LastWillStatus(Device& device);
+  LastWillStatus();
 };
 
 }  // namespace HAPPY::Entities

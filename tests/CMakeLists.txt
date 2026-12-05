@@ -35,10 +35,21 @@ set(STACK_JSON_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../../managed_components/stac
 add_executable(happy_tests
     mocks/mock_mqtt.cpp
     entities/sensor_test.cpp
+    entities/entities_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/transports/mqtt_device.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/alarm.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/button.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/day_mask.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/lazy_sensor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/light.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/select.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/sensor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/status.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/switch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/text.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/time.cpp
     ${STACK_JSON_SRC}/stack_json/document.cpp
     ${STACK_JSON_SRC}/stack_json/buffer.cpp
     ${STACK_JSON_SRC}/stack_json/parser.cpp

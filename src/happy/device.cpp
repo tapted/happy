@@ -74,6 +74,12 @@ void Device::register_entity(HAPPY::Entity* entity) {
   // Note: entity might not be fully initialized yet.
 }
 
+void Device::unregister_entity(HAPPY::Entity* entity) {
+  entities_.remove(entity);
+}
+
+size_t Device::entity_count() const { return entities_.count_items(); }
+
 void Device::republish_all() {
   for (Entity& entity : entities_) {
     publish(entity);

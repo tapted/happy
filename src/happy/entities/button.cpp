@@ -4,16 +4,14 @@
 
 namespace HAPPY::Entities {
 
-Button::Button(Device& device, const char* object_id, const char* name, Config config, void* ctx)
-    : Entity(device,
-             {
-                 .domain = "button",
-                 .object_id = object_id,
-                 .name = name,
-                 .retain_state = false,
-                 .expects_commands = true,
-             }),
-      config_(std::move(config)),
+Button::Button(const char* object_id, const char* name, const Config& config, void* ctx)
+    : Entity({
+          .object_id = object_id,
+          .name = name,
+          .retain_state = false,
+          .expects_commands = true,
+      }),
+      config_(config),
       ctx_(ctx) {
 }
 

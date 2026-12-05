@@ -21,35 +21,29 @@ struct LightState {
 // A Light entity that supports ON/OFF, brightness, and RGB color.
 // E.g.,
 // ```cpp
-// static void on_light_update(const HAPPY::Entities::Light& light) {
-//   auto& strip = halpp::LedStrip::default_instance();
-//   auto [r, g, b] = light.scaled_rgb();
-//   strip.set_pixel(0, r, g, b);
-//   strip.refresh();
-// }
-//
-// HAPPY::Entities::Light onboard_led(dongley_device, "status_led", "Onboard LED",
-//                                    {
-//                                        .supports_rgb = true,
-//                                        .on_update = on_light_update,
-//                                    });
+// static constexpr HAPPY::Entities::Light::Config kLedCfg = {
+//     .on_update = on_light_update,
+//     .supports_rgb = true,
+// };
+// HAPPY::Entities::Light onboard_led("status_led", "Onboard LED", kLedCfg);
 // ```
 class Light : public PersistentEntity<Light, LightState> {
  public:
   struct Config {
     const char* icon = "mdi:led-strip-variant";
-    bool supports_rgb = true;
-    bool supports_brightness = true;
-
     // Span for discovery payload effect list
     std::span<const char* const> effect_list = {};
-
     void (*on_effect)(const Light&, std::string_view) = nullptr;
     void (*on_flash)(const Light&, std::string_view) = nullptr;
     void (*on_update)(const Light&) = nullptr;
+    bool supports_rgb = true;
+    bool supports_brightness = true;
   };
 
-  Light(Device& device, const char* object_id, const char* name, Config config);
+  Light(const char* object_id, const char* name, const Config& config);
+  Light(const char* object_id, const char* name, const Config&& config) = delete;
+
+  const char* domain() const override { return "light"; }
 
   // --- State Accessors ---
   bool is_on() const { return state().is_on; }
@@ -74,7 +68,7 @@ class Light : public PersistentEntity<Light, LightState> {
   }
 
  private:
-  Config config_;
+  const Config& config_;
 };
 
 }  // namespace HAPPY::Entities

@@ -15,21 +15,16 @@ namespace HAPPY::Transports {
 
 class MqttDevice : public Device {
  public:
-  // Inherit the Device constructor
+  // Inherit the constexpr Device constructor so MqttDevice is constinit-capable.
   using Device::Device;
-  virtual ~MqttDevice();
+  ~MqttDevice() override;
 
-  // Start the MQTT client with the given configuration and publish initial states. E.g.:
-  // ```cpp
-  // void Network::network_ready(const esp_netif_ip_info_t& /*ip_info*/) {
-  //   esp_mqtt_client_config_t mqtt_cfg = {};
-  //   mqtt_cfg.broker.address.uri = "mqtt://10.1.0.201";
-  //   mqtt_cfg.credentials.username = "dongle1e80";
-  //   mqtt_cfg.credentials.authentication.password = "mysecretpassword";
-  //   dongley_device.begin(mqtt_cfg);
-  // }
-  // ```
+  // Start the MQTT client with the given configuration and publish initial states.
   EspResult<void> begin(const esp_mqtt_client_config_t& mqtt_cfg);
+
+  // Stop and destroy the underlying ESP-IDF MQTT client and reset connection state.
+  // Safe to call repeatedly; allows restarting with begin() later (e.g. on-demand Wi-Fi).
+  void end();
 
   void poke() override;
 
@@ -38,11 +33,13 @@ class MqttDevice : public Device {
   bool is_idle() const;
 
  private:
-  esp_mqtt_client_handle_t client_ = nullptr;
+  // Packed directly into Device's 3-byte tail padding after loaded_ (Itanium ABI).
   std::atomic<bool> is_connected_{false};
   std::atomic<bool> pump_scheduled_{false};          // Prevents multiple concurrent pumps
   std::atomic<bool> initial_setup_complete_{false};  // Protects the boot phase
-  std::atomic<int> pending_acks_{0};                 // Only tracks active in-flight QoS > 0 packets
+
+  esp_mqtt_client_handle_t client_ = nullptr;
+  std::atomic<int> pending_acks_{0};  // Only tracks active in-flight QoS > 0 packets
 
   static void static_event_handler(void* handler_args, esp_event_base_t base, int32_t event_id,
                                    void* event_data);

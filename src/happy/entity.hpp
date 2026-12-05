@@ -13,12 +13,10 @@ class Printer;
 }  // namespace sjson
 
 namespace HAPPY {
-class Device;
 
 using topic_buf_t = char[128];
 
 struct EntityConfig {
-  const char* domain;
   const char* object_id;
   const char* name;
 
@@ -32,8 +30,6 @@ struct EntityConfig {
 
 class Entity : public Core::IntrusiveNode<Entity> {
  protected:
-  Device& device_;  // Non-const to allow registration
-  const char* const domain_;
   const char* const object_id_;
   const char* const name_;
 
@@ -45,8 +41,20 @@ class Entity : public Core::IntrusiveNode<Entity> {
   static constexpr uint8_t EPHEMERAL_STATE_QOS = 1 << 3;
   static constexpr uint8_t RETAIN_STATE = 1 << 4;
   static constexpr uint8_t EXPECTS_COMMANDS = 1 << 5;
+  // Spare bits available to subclasses (e.g. LazySensor refresh state) at zero extra RAM cost.
+  static constexpr uint8_t FLAG_SUBCLASS_0 = 1 << 6;
+  static constexpr uint8_t FLAG_SUBCLASS_1 = 1 << 7;
 
-  Entity(Device& device, const EntityConfig& config);
+  explicit Entity(const EntityConfig& config);
+  virtual ~Entity();
+
+  Entity(const Entity&) = delete;
+  Entity& operator=(const Entity&) = delete;
+  Entity(Entity&&) = delete;
+  Entity& operator=(Entity&&) = delete;
+
+  // Home Assistant domain (e.g. "sensor", "button", "light"), stored in vtable instead of per-obj.
+  virtual const char* domain() const = 0;
 
   void request_publish();
   void request_discovery();
@@ -58,8 +66,6 @@ class Entity : public Core::IntrusiveNode<Entity> {
 
   void clear_flag(uint8_t flag) { flags_.fetch_and(~flag, std::memory_order_release); }
   void set_flag(uint8_t flag) { flags_.fetch_or(flag, std::memory_order_release); }
-
-  virtual ~Entity() = default;
 
   void get_discovery_topic(topic_buf_t& buf) const;
 

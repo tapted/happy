@@ -6,16 +6,14 @@
 
 namespace HAPPY::Entities {
 
-Light::Light(Device& device, const char* object_id, const char* name, Config config)
-    : PersistentEntity<Light, LightState>(device,
-                                          {
-                                              .domain = "light",
-                                              .object_id = object_id,
-                                              .name = name,
-                                              .retain_state = true,
-                                              .expects_commands = true,
-                                          }),
-      config_(std::move(config)) {
+Light::Light(const char* object_id, const char* name, const Config& config)
+    : PersistentEntity<Light, LightState>({
+          .object_id = object_id,
+          .name = name,
+          .retain_state = true,
+          .expects_commands = true,
+      }),
+      config_(config) {
 }
 
 bool Light::get_discovery_payload(sjson::Buffer& buffer) {

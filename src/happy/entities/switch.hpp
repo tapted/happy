@@ -17,8 +17,10 @@ class Switch : public PersistentEntity<Switch, SwitchState> {
     void (*on_change)(void*, const Switch&) = nullptr;
   };
 
-  Switch(Device& device, const char* id, const char* name, Config config, void* ctx = nullptr);
+  Switch(const char* id, const char* name, const Config& config, void* ctx = nullptr);
+  Switch(const char* id, const char* name, const Config&& config, void* ctx = nullptr) = delete;
 
+  const char* domain() const override { return "switch"; }
   size_t get_state_payload(sjson::Buffer& buffer) override;
   bool get_discovery_payload(sjson::Buffer& buffer) override;
   void handle_command(std::string_view payload) override;
@@ -35,7 +37,7 @@ class Switch : public PersistentEntity<Switch, SwitchState> {
   void on_change() override;
 
  private:
-  Config config_;
+  const Config& config_;
   void* ctx_ = nullptr;
 };
 

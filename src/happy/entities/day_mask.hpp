@@ -9,9 +9,15 @@ namespace HAPPY::Entities {
 
 class DayMask : public TextT<8> {
  public:
-  DayMask(Device& device, const char* object_id, const char* name, TextBase::Config config,
-          void* ctx = nullptr)
-      : TextT<8>(device, object_id, name, patch_config(config), "SMTWTFS", ctx) {}
+  static constexpr TextBase::Config kDefaultConfig = {
+      .icon = "mdi:calendar-range",
+  };
+
+  DayMask(const char* object_id, const char* name,
+          const TextBase::Config& config = kDefaultConfig, void* ctx = nullptr)
+      : TextT<8>(object_id, name, config, "SMTWTFS", ctx) {}
+  DayMask(const char* object_id, const char* name, const TextBase::Config&& config,
+          void* ctx = nullptr) = delete;
 
   // Intercept the MQTT command to sanitize it before saving
   void handle_command(std::string_view payload) override;
@@ -24,12 +30,6 @@ class DayMask : public TextT<8> {
   // Returns the bitmask representing the enabled days. Bit 0 corresponds to Sunday, bit 1 to
   // Monday, and so on.
   uint8_t get_bitmask() const;
-
- private:
-  TextBase::Config patch_config(TextBase::Config config) {
-    if (config.icon == TextBase::Config{}.icon) config.icon = "mdi:calendar-range";
-    return config;
-  }
 };
 
 }  // namespace HAPPY::Entities

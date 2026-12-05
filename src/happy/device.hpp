@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 #include "happy/core/intrusive_list.hpp"
 
@@ -12,18 +14,31 @@ class Buffer;
 namespace HAPPY {
 
 class Entity;  // Forward declaration
+class Device;
 
-// A Device represents a physical or virtual device that can have multiple entities (sensors,
-// lights, buttons, etc.) associated with it.
-// Sample usage:
+namespace detail {
+// Embedders must define their single global constinit Device using HAPPY_DEFINE_DEVICE(...).
+// Omitting it produces a linker error naming this symbol; defining more than one produces a
+// duplicate symbol error.
+Device& happy_device_not_defined_use_HAPPY_DEFINE_DEVICE();
+}  // namespace detail
+
+// Returns the binary's single global Device instance.
+inline Device& device() {
+  return detail::happy_device_not_defined_use_HAPPY_DEFINE_DEVICE();
+}
+
+// A Device represents the single physical or virtual Home Assistant device in this binary.
+// Sample usage (at namespace scope in one .cpp file):
 // ```cpp
-// HAPPY::Transports::MqttDevice dongley_device({
-//     .identifiers = "dongley_v1_001",
-//     .name = "Dongley",
-//     .manufacturer = "Custom",
-//     .model = "ESP32-S3 WROOM-1 DevKit",
-//     .sw_version = "0.1",  // esp_app_get_description()->version
-// });
+// HAPPY_DEFINE_DEVICE(dongley_device, HAPPY::Transports::MqttDevice,
+//                     {
+//                         .identifiers = "dongley_v1_001",
+//                         .name = "Dongley",
+//                         .manufacturer = "Custom",
+//                         .model = "ESP32-S3 WROOM-1 DevKit",
+//                         .sw_version = "0.1",
+//                     });
 // ```
 class Device {
  public:
@@ -57,6 +72,7 @@ class Device {
 
   // --- Registry Implementation ---
   void register_entity(Entity* entity);
+  void unregister_entity(Entity* entity);
   void republish_all();
   int publish(Entity& entity);
 
@@ -72,10 +88,30 @@ class Device {
   // Parses JSON and routes it to the matching entity
   void dispatch_command(std::string_view topic, std::string_view payload) const;
 
+  size_t entity_count() const;
+
+  // Updates config (primarily for unit tests reusing the single global device).
+  void set_config(const Config& config) { config_ = config; }
+
  protected:
+  void reset_loaded() { loaded_ = false; }
+
   Config config_;
   Core::IntrusiveList<Entity> entities_;
   bool loaded_ = false;
 };
 
 }  // namespace HAPPY
+
+// Defines the binary's single global Device instance and enforces constant initialization
+// (preventing static initialization order issues when static Entities register themselves).
+#define HAPPY_DEFINE_DEVICE(VarName, DeviceType, ...)                         \
+  constinit DeviceType VarName{__VA_ARGS__};                                  \
+  namespace HAPPY::detail {                                                   \
+  static_assert(std::is_base_of_v<::HAPPY::Device, DeviceType>,               \
+                "DeviceType must derive from HAPPY::Device");                 \
+  ::HAPPY::Device& happy_device_not_defined_use_HAPPY_DEFINE_DEVICE() {       \
+    return VarName;                                                           \
+  }                                                                           \
+  }                                                                           \
+  static_assert(true)

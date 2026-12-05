@@ -85,16 +85,18 @@ static size_t get_reset_reason_str(void*, sjson::Buffer& buffer) {
   return buffer.write(get_reset_reason());
 }
 
-static size_t get_firmware_size() {
-  const esp_partition_t* running = esp_ota_get_running_partition();
-  if (!running) return 0;
-
-  esp_image_metadata_t data;
-  const esp_partition_pos_t pos = {.offset = running->address, .size = running->size};
-  if (esp_image_get_metadata(&pos, &data) == ESP_OK) {
-    return data.image_len;
+static size_t get_firmware_size_str(void*, sjson::Buffer& buffer) {
+  static size_t cached_size = 0;
+  if (cached_size == 0) {
+    if (const esp_partition_t* running = esp_ota_get_running_partition()) {
+      esp_image_metadata_t data;
+      const esp_partition_pos_t pos = {.offset = running->address, .size = running->size};
+      if (esp_image_get_metadata(&pos, &data) == ESP_OK) {
+        cached_size = data.image_len;
+      }
+    }
   }
-  return 0;
+  return sjson::Printer::printt(buffer, cached_size);
 }
 
 static size_t get_boot_time_iso(void*, sjson::Buffer& buffer) {
@@ -136,18 +138,18 @@ namespace HAPPY::Entities {
 
 void (*on_core_temperature_change)(Sensor& sensor, std::string_view value) = nullptr;
 
-static constexpr Sensor::Config boot_time = {
+static constexpr Sensor::Config kBootTimeCfg = {
     .device_class = "timestamp",
     .icon = "mdi:clock-start",
     .get_value = get_boot_time_iso,
 };
 
-static constexpr Sensor::Config reboot_reason = {
+static constexpr Sensor::Config kRebootReasonCfg = {
     .icon = "mdi:restart",
     .get_value = get_reset_reason_str,
 };
 
-static constexpr Sensor::Config compile_date = {
+static constexpr Sensor::Config kCompileDateCfg = {
     .icon = "mdi:wrench-clock",
     .get_value = [](void*, sjson::Buffer& buffer) -> size_t {
       const esp_app_desc_t* desc = esp_app_get_description();
@@ -156,12 +158,7 @@ static constexpr Sensor::Config compile_date = {
     },
 };
 
-static constexpr Sensor::Config ip_address = {
-    .icon = "mdi:ip-network",
-    .get_value = get_ip_address,
-};
-
-static constexpr Sensor::Config free_iram_at_boot = {
+static constexpr Sensor::Config kFreeIramAtBootCfg = {
     .device_class = "data_size",
     .unit_of_measurement = "B",
     .icon = "mdi:memory-arrow-down",
@@ -171,52 +168,68 @@ static constexpr Sensor::Config free_iram_at_boot = {
         },
 };
 
-SystemDiagnostics::SystemDiagnostics(Device& device)
-    : boot_time_(device, "boot_time", "Boot Time", boot_time),
-      reboot_reason_(device, "reboot_reason", "Reboot Reason", reboot_reason),
-      compile_date_(device, "compile_date", "Firmware Build", compile_date),
-      free_iram_at_boot_(device, "free_iram_at_boot", "Free IRAM at Boot", free_iram_at_boot),
-      free_iram_(device, "free_iram", "Free Internal RAM",
-                 {.device_class = "data_size", .unit_of_measurement = "B", .icon = "mdi:memory"},
+static constexpr Sensor::Config kFirmwareSizeCfg = {
+    .device_class = "data_size",
+    .unit_of_measurement = "B",
+    .icon = "mdi:file-code-outline",
+    .get_value = get_firmware_size_str,
+};
+
+static constexpr Sensor::Config kIpAddressCfg = {
+    .icon = "mdi:ip-network",
+    .get_value = get_ip_address,
+};
+
+static constexpr Sensor::Config kFreeIramCfg = {
+    .device_class = "data_size",
+    .unit_of_measurement = "B",
+    .icon = "mdi:memory",
+};
+
+static constexpr Sensor::Config kFreeSpiramCfg = {
+    .device_class = "data_size",
+    .unit_of_measurement = "B",
+    .icon = "mdi:expansion-card",
+};
+
+static constexpr Sensor::Config kFsUsedSpaceCfg = {
+    .device_class = "data_size",
+    .unit_of_measurement = "B",
+    .icon = "mdi:harddisk",
+};
+
+static constexpr Sensor::Config kTemperatureCfg = {
+    .device_class = "temperature",
+    .unit_of_measurement = "°C",
+    .icon = "mdi:thermometer",
+    .on_state_publish =
+        [](Sensor& sensor, std::string_view value) {
+          if (on_core_temperature_change) {
+            on_core_temperature_change(sensor, value);
+          }
+        },
+};
+
+SystemDiagnostics::SystemDiagnostics()
+    : boot_time_("boot_time", "Boot Time", kBootTimeCfg),
+      reboot_reason_("reboot_reason", "Reboot Reason", kRebootReasonCfg),
+      compile_date_("compile_date", "Firmware Build", kCompileDateCfg),
+      free_iram_at_boot_("free_iram_at_boot", "Free IRAM at Boot", kFreeIramAtBootCfg),
+      firmware_size_("firmware_size", "App Image Size", kFirmwareSizeCfg),
+      ip_address_("ip_address", "IP Address", kIpAddressCfg),
+      free_iram_("free_iram", "Free Internal RAM", kFreeIramCfg,
                  []() -> size_t { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL); }),
-
-      free_spiram_(
-          device, "free_spiram", "Free External RAM",
-          {.device_class = "data_size", .unit_of_measurement = "B", .icon = "mdi:expansion-card"},
-          []() -> size_t { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM); }),
-
-      firmware_size_(device, "firmware_size", "App Image Size",
-                     {.device_class = "data_size",
-                      .unit_of_measurement = "B",
-                      .icon = "mdi:file-code-outline"},
-                     get_firmware_size),
-
-      fs_used_space_(
-          device, "fs_used_space", "Filesystem Used Space",
-          {.device_class = "data_size", .unit_of_measurement = "B", .icon = "mdi:harddisk"},
-          []() -> size_t {
-            struct statvfs stat;
-            if (statvfs("/fs", &stat) == 0) {
-              return (stat.f_blocks - stat.f_bfree) * stat.f_frsize;
-            }
-            return 0;
-          }),
-
-      ip_address_(device, "ip_address", "IP Address", ip_address),
-
-      temperature_(device, "temperature", "Temperature",
-                   {
-                       .device_class = "temperature",  //
-                       .unit_of_measurement = "°C",    //
-                       .icon = "mdi:thermometer",
-                       .on_state_publish =
-                           [](auto& sensor, std::string_view value) {
-                             if (on_core_temperature_change) {
-                               on_core_temperature_change(sensor, value);
-                             }
-                           },
-                   },
-                   get_temperature_celsius) {
+      free_spiram_("free_spiram", "Free External RAM", kFreeSpiramCfg,
+                   []() -> size_t { return heap_caps_get_free_size(MALLOC_CAP_SPIRAM); }),
+      fs_used_space_("fs_used_space", "Filesystem Used Space", kFsUsedSpaceCfg,
+                     []() -> size_t {
+                       struct statvfs stat;
+                       if (statvfs("/fs", &stat) == 0) {
+                         return (stat.f_blocks - stat.f_bfree) * stat.f_frsize;
+                       }
+                       return 0;
+                     }),
+      temperature_("temperature", "Temperature", kTemperatureCfg, get_temperature_celsius) {
 }
 
 void SystemDiagnostics::publish_all_mutable(bool is_time_sync) {

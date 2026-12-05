@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdio>
 #include <span>
 #include <string_view>
 
@@ -16,33 +17,44 @@ class TextBase : public Entity {
     void (*on_update)(void* ctx, const TextBase&) = nullptr;
   };
 
-  TextBase(Device& device, const char* object_id, const char* name, Config config,
-           std::span<char> buffer, void* ctx = nullptr);
+  TextBase(const char* object_id, const char* name, const Config& config, void* ctx = nullptr);
+  TextBase(const char* object_id, const char* name, const Config&& config, void* ctx = nullptr) =
+      delete;
 
+  const char* domain() const override { return "text"; }
   void set_value(std::string_view new_value);
-  std::string_view get_value() const { return std::string_view(buffer_.data()); }
+  std::string_view get_value() const { return std::string_view(buffer().data()); }
 
   bool get_discovery_payload(sjson::Buffer& buffer) override;
   size_t get_state_payload(sjson::Buffer& buffer) override;
   void handle_command(std::string_view payload) override;
   void load() override;
 
+ protected:
+  virtual std::span<char> buffer() = 0;
+  virtual std::span<const char> buffer() const = 0;
+
  private:
   void on_change();
 
-  Config config_;
-  std::span<char> buffer_;
+  const Config& config_;
   void* ctx_ = nullptr;
 };
 
 template <size_t MaxLen = TextBase::kDefaultBufferSize>
 class TextT : public TextBase {
  public:
-  TextT(Device& device, const char* object_id, const char* name, TextBase::Config config,
+  TextT(const char* object_id, const char* name, const TextBase::Config& config,
         const char* default_val = "", void* ctx = nullptr)
-      : TextBase(device, object_id, name, config, storage_, ctx) {
+      : TextBase(object_id, name, config, ctx) {
     snprintf(storage_, MaxLen, "%s", default_val);  // Seed the storage. No NVS writes.
   }
+  TextT(const char* object_id, const char* name, const TextBase::Config&& config,
+        const char* default_val = "", void* ctx = nullptr) = delete;
+
+ protected:
+  std::span<char> buffer() override { return storage_; }
+  std::span<const char> buffer() const override { return storage_; }
 
  private:
   char storage_[MaxLen]{};

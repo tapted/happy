@@ -14,10 +14,20 @@ namespace HAPPY::Transports {
 static constexpr char TAG[] = "MqttDevice";
 
 MqttDevice::~MqttDevice() {
+  end();
+}
+
+void MqttDevice::end() {
   if (client_) {
     esp_mqtt_client_stop(client_);
     esp_mqtt_client_destroy(client_);
+    client_ = nullptr;
   }
+  is_connected_.store(false, std::memory_order_release);
+  pump_scheduled_.store(false, std::memory_order_release);
+  initial_setup_complete_.store(false, std::memory_order_release);
+  pending_acks_.store(0, std::memory_order_release);
+  reset_loaded();
 }
 
 EspResult<void> MqttDevice::begin(const esp_mqtt_client_config_t& mqtt_cfg) {

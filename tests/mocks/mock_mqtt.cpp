@@ -3,6 +3,15 @@
 #include "espbase/main_loop.hpp"
 #include "happy/transports/mqtt_device.hpp"
 
+HAPPY_DEFINE_DEVICE(happy_test_mqtt_device, HAPPY::Transports::MqttDevice,
+                    {
+                        .identifiers = "test_device",
+                        .name = "Test Device",
+                        .manufacturer = "Test Manufacturer",
+                        .model = "Test Model",
+                        .sw_version = "1.0.0",
+                    });
+
 namespace HAPPY::Test {
 
 MockMqtt& MockMqtt::instance() {

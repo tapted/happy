@@ -56,6 +56,8 @@ class IntrusiveList {
 
   // --- Collection API ---
 
+  constexpr IntrusiveList() = default;
+
   // O(1) tail insertion. Zero memory allocation.
   void push_back(T* item) {
     item->next_node = nullptr;
@@ -66,6 +68,28 @@ class IntrusiveList {
       tail_ = item;
     }
   }
+
+  // O(N) unlink. Zero extra pointer overhead per node.
+  bool remove(T* item) {
+    if (!item || !head_) return false;
+    if (head_ == item) {
+      head_ = item->next_node;
+      if (tail_ == item) tail_ = nullptr;
+      item->next_node = nullptr;
+      return true;
+    }
+    for (T* prev = head_; prev->next_node != nullptr; prev = prev->next_node) {
+      if (prev->next_node == item) {
+        prev->next_node = item->next_node;
+        if (tail_ == item) tail_ = prev;
+        item->next_node = nullptr;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void clear() { head_ = tail_ = nullptr; }
 
   // Range-based for-loop support
   Iterator begin() const { return Iterator(head_); }

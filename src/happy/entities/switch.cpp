@@ -4,16 +4,14 @@
 
 namespace HAPPY::Entities {
 
-Switch::Switch(Device& device, const char* object_id, const char* name, Config config, void* ctx)
-    : PersistentEntity(device,
-                       {
-                           .domain = "switch",
-                           .object_id = object_id,
-                           .name = name,
-                           .retain_state = true,
-                           .expects_commands = true,
-                       }),
-      config_(std::move(config)),
+Switch::Switch(const char* object_id, const char* name, const Config& config, void* ctx)
+    : PersistentEntity({
+          .object_id = object_id,
+          .name = name,
+          .retain_state = true,
+          .expects_commands = true,
+      }),
+      config_(config),
       ctx_(ctx) {
 }
 

@@ -1,14 +1,14 @@
 #include "happy/entities/day_mask.hpp"
 
-#include <string>
+#include <array>
 
 namespace HAPPY::Entities {
 
 namespace {
 
-constexpr std::string parse_day_mask(std::string_view input) {
+constexpr std::array<char, 8> parse_day_mask(std::string_view input) {
   constexpr std::string_view target_days = "SMTWTFS";
-  std::string result = "_______";
+  std::array<char, 8> result = {'_', '_', '_', '_', '_', '_', '_', '\0'};
   size_t mask_idx = 0;
 
   for (char c : input) {
@@ -17,7 +17,7 @@ constexpr std::string parse_day_mask(std::string_view input) {
     }
 
     // Convert to uppercase inline for constexpr support
-    char upper_c = (c >= 'a' && c <= 'z') ? c - ('a' - 'A') : c;
+    char upper_c = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : c;
 
     if (upper_c == '_' || upper_c == ' ') {
       // Unconditionally consume and lock the next available slot
@@ -42,8 +42,8 @@ constexpr std::string parse_day_mask(std::string_view input) {
 
 void DayMask::handle_command(std::string_view payload) {
   // Intercept, parse, and pass the cleaned string to TextBase
-  std::string parsed = parse_day_mask(payload);
-  set_value(parsed);
+  auto parsed = parse_day_mask(payload);
+  set_value(std::string_view(parsed.data(), 7));
 }
 
 uint8_t DayMask::get_bitmask() const {

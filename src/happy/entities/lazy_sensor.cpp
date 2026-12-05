@@ -13,10 +13,25 @@ size_t format_tenths(sjson::Buffer& buffer, const int16_t& val) {
                                 abs_val % 10);
 }
 
+size_t LazySensor::read_value(sjson::Buffer& buffer) {
+  const uint8_t f = get_flags();
+  const bool needs_refresh = (f & FLAG_NEEDS_REFRESH) != 0;
+  if (needs_refresh) {
+    return buffer.write("unknown");
+  }
+  set_flag(FLAG_PUBLISHED_AFTER_REFRESH);
+  return format_current_value(buffer);
+}
+
 void LazySensor::refresh_and_maybe_publish() {
-  state_->refresh();
-  if (state_->needs_publish()) {
-    request_publish();  // Eventually calls get_payload() via the standard Entity pipeline
+  if (refresh_reader()) {
+    clear_flag(FLAG_NEEDS_REFRESH);  // Sticky after the first successful refresh.
+  }
+  const uint8_t f = get_flags();
+  const bool needs_refresh = (f & FLAG_NEEDS_REFRESH) != 0;
+  const bool published_after_refresh = (f & FLAG_PUBLISHED_AFTER_REFRESH) != 0;
+  if (!needs_refresh && (!published_after_refresh || value_changed())) {
+    request_publish();
   }
 }
 
