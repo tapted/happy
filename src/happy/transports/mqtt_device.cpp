@@ -96,7 +96,7 @@ void MqttDevice::pump_queue() {
   static uint16_t pump_count = 0;
   static bool was_disconnected = true;
   static bool have_logged_since_reconnected = false;
-  static constinit sjson::StackBuffer<1024> buffer;
+  sjson::StackBuffer<1024> buffer;
 
   // Allow another pump to be scheduled. If a pump _is_ scheduled it might end up doing nothing, but
   // we need to allow the scheduling to happen so that we don't deadlock if the pending acks are
