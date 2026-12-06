@@ -36,6 +36,7 @@ add_executable(happy_tests
     mocks/mock_mqtt.cpp
     entities/sensor_test.cpp
     entities/entities_test.cpp
+    sensors/dht_sensor_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entity.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/transports/mqtt_device.cpp
@@ -50,6 +51,7 @@ add_executable(happy_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/switch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/text.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/time.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/sensors/dht_sensor.cpp
     ${STACK_JSON_SRC}/stack_json/document.cpp
     ${STACK_JSON_SRC}/stack_json/buffer.cpp
     ${STACK_JSON_SRC}/stack_json/parser.cpp

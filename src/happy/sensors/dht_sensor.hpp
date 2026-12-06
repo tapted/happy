@@ -32,7 +32,12 @@ struct DHTReading {
 
 class DhtSensorReader : public HAPPY::Entities::SensorReader {
  public:
+  static constexpr int64_t kMinReadIntervalMs = 2000;
+  static constexpr int64_t kMaxBackoffMs = 30 * 60 * 1000;  // 30 minutes
+  static constexpr uint8_t kBackoffThreshold = 3;
+
   esp_err_t last_error = ESP_OK;
+
   constexpr DhtSensorReader(gpio_num_t pin = GPIO_NUM_4, DHTType type = DHTType::DHT11)
       : pin_(pin), type_(type) {}
 
@@ -40,15 +45,24 @@ class DhtSensorReader : public HAPPY::Entities::SensorReader {
 
   int16_t get_temp() const { return temp_tenths_; }
   int16_t get_humidity() const { return hum_tenths_; }
+  uint8_t consecutive_failures() const { return consecutive_failures_; }
+
+ protected:
+  virtual EspResult<DHTReading> read();
+  virtual int64_t now_ms() const;
 
  private:
-  EspResult<DHTReading> read();
+  int64_t backoff_ms() const;
+  bool is_plausible(const DHTReading& reading) const;
 
   gpio_num_t pin_;
-  uint32_t last_read_ms_ = 0;
+  int64_t last_attempt_ms_ = 0;
   int16_t temp_tenths_ = 0;
   int16_t hum_tenths_ = 0;
+  uint8_t consecutive_failures_ = 0;
   DHTType type_;
+  bool pin_initialized_ = false;
+  bool last_read_ok_ = false;
 };
 
 }  // namespace HAPPY::Sensors
