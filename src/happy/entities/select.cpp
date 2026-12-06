@@ -22,13 +22,12 @@ Select::Select(const char* id, const char* name, std::span<const char* const> op
 
 bool Select::get_discovery_payload(sjson::Buffer& buffer) {
   sjson::StackBuilder<32> builder;  // Max 32 entries.
-  topic_buf_t command_topic;
-  get_command_topic(command_topic);
 
-  auto doc = stack_json(node("command_topic", command_topic),  //
-                        node_if("icon", config_.icon),         //
-                        node_if("entity_category", config_.entity_category),
-                        node("options", span_array(options_)));
+  auto doc =
+      stack_json(node("command_topic", [&](auto& print) { print_command_topic(print); }),  //
+                 node_if("icon", config_.icon),                                            //
+                 node_if("entity_category", config_.entity_category),
+                 node("options", span_array(options_)));
 
   builder.add(doc);
   return this->emit_with_base_config(buffer, builder);

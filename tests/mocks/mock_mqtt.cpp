@@ -23,6 +23,7 @@ void MockMqtt::reset() {
   enqueue_calls_.clear();
   subscribe_calls_.clear();
   publish_calls_.clear();
+  last_will_topic_.clear();
   pending_acks_.clear();
   next_msg_id_ = 1;
   registered_handler_ = nullptr;
@@ -75,7 +76,12 @@ void MockMqtt::pump_until_idle_or_max(HAPPY::Transports::MqttDevice& device, int
   }
 }
 
-esp_mqtt_client_handle_t MockMqtt::mock_init(const esp_mqtt_client_config_t* /*config*/) {
+esp_mqtt_client_handle_t MockMqtt::mock_init(const esp_mqtt_client_config_t* config) {
+  if (config && config->session.last_will.topic) {
+    last_will_topic_ = config->session.last_will.topic;
+  } else {
+    last_will_topic_.clear();
+  }
   return active_client_;
 }
 

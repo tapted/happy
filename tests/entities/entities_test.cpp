@@ -2,6 +2,7 @@
 #include <memory>
 #include <type_traits>
 
+#include "espbase/mac_address.hpp"
 #include "espbase/main_loop.hpp"
 #include "happy/entities/alarm.hpp"
 #include "happy/entities/button.hpp"
@@ -14,8 +15,9 @@
 #include "happy/entities/switch.hpp"
 #include "happy/entities/text.hpp"
 #include "happy/entities/time.hpp"
-#include "stack_json/buffer.hpp"
 #include "happy_test_harness.hpp"
+#include "stack_json/buffer.hpp"
+#include "stack_json/printer.hpp"
 
 namespace HAPPY::Test {
 
@@ -170,8 +172,9 @@ TEST_F(EntitiesTest, StatefulSensorWaitsForFirstSuccessfulRefresh) {
   reader.should_succeed = false;
   reader.reading_tenths = -45;
 
-  StatefulSensor<int16_t> dht("dht", "DHT", kPollFloatCfg, reader,
-                              []() -> int16_t { return reader.reading_tenths; }, format_tenths);
+  StatefulSensor<int16_t> dht(
+      "dht", "DHT", kPollFloatCfg, reader, []() -> int16_t { return reader.reading_tenths; },
+      format_tenths);
 
   // Before refresh succeeds, initial state payload is "unknown"
   connect_and_pump_until_idle();
@@ -270,6 +273,183 @@ TEST_F(EntitiesTest, SwitchTimeSelectLightAndStatus) {
   LastWillStatus status;
   EXPECT_STREQ(status.domain(), "sensor");
   EXPECT_STREQ(status.get_state(), "online");
+}
+
+TEST_F(EntitiesTest, AppendMacCharsFormatsTopicsAndDiscoveryPayload) {
+  auto cfg = device_config_;
+  cfg.append_mac_chars = 4;
+  device_.set_config(cfg);
+
+  const MacAddress& m = MacAddress::mine();
+  char mac_suffix[5];
+  std::snprintf(mac_suffix, sizeof(mac_suffix), "%02X%02X", m[4], m[5]);
+  const std::string suffix(mac_suffix);
+
+  static constexpr Switch::Config kSwCfg = {};
+  Switch sw("relay", "Relay", kSwCfg);
+
+  connect_and_pump_until_idle();
+
+  const std::string expected_prefix = "test_device_" + suffix + "/relay";
+  const std::string expected_discovery_topic =
+      "homeassistant/switch/" + expected_prefix + "/config";
+  const std::string expected_state_topic = expected_prefix + "/state";
+  const std::string expected_cmd_topic = expected_prefix + "/set";
+
+  const EnqueueCall* discovery = find_enqueue_call(expected_discovery_topic);
+  ASSERT_NE(discovery, nullptr);
+  EXPECT_EQ(
+      discovery->payload,
+      R"({"command_topic":"test_device_)" + suffix +
+          R"(/relay/set","name":"Relay","unique_id":"test_device_)" + suffix +
+          R"(_relay","state_topic":"test_device_)" + suffix +
+          R"(/relay/state","device":{"identifiers":["test_device_)" + suffix + R"("],"name":")" +
+          suffix +
+          R"( Test Device","manufacturer":"Test Manufacturer","model":"Test Model","sw_version":"1.0.0"}})");
+
+  EXPECT_NE(find_subscribe_call(expected_cmd_topic), nullptr);
+  EXPECT_NE(find_enqueue_call(expected_state_topic), nullptr);
+}
+
+TEST_F(EntitiesTest, AllCommandEntitiesEmitValidDiscoveryPayloads) {
+  static constexpr Button::Config kBtnCfg = {};
+  Button btn("btn", "Btn", kBtnCfg);
+
+  static constexpr Light::Config kLightCfg = {.supports_rgb = true, .supports_brightness = true};
+  Light light("led", "LED", kLightCfg);
+
+  static constexpr const char* kOpts[] = {"alpha", "beta"};
+  static constexpr Select::Config kSelCfg = {};
+  Select sel("mode", "Mode", kOpts, kSelCfg);
+
+  static constexpr Switch::Config kSwCfg = {};
+  Switch sw("relay", "Relay", kSwCfg);
+
+  static constexpr TextBase::Config kTextCfg = {};
+  Text text("host", "Host", kTextCfg, "init");
+
+  static constexpr Time::Config kTimeCfg = {};
+  Time alarm_time("wake", "Wake", kTimeCfg);
+
+  connect_and_pump_until_idle();
+
+  constexpr std::string_view kDeviceJson =
+      R"("device":{"identifiers":["test_device"],"name":"Test Device","manufacturer":"Test Manufacturer","model":"Test Model","sw_version":"1.0.0"}})";
+
+  struct Case {
+    const char* discovery_topic;
+    const char* command_topic;
+    std::string expected_payload;
+  };
+  const Case cases[] = {
+      {"homeassistant/button/test_device/btn/config", "test_device/btn/set",
+       std::string(
+           R"({"command_topic":"test_device/btn/set","icon":"mdi:gesture-tap-button","entity_category":"config","name":"Btn","unique_id":"test_device_btn","state_topic":"test_device/btn/state",)") +
+           std::string(kDeviceJson)},
+      {"homeassistant/light/test_device/led/config", "test_device/led/set",
+       std::string(
+           R"({"schema":"json","command_topic":"test_device/led/set","optimistic":false,"icon":"mdi:led-strip-variant","brightness":true,"color_mode":true,"supported_color_modes":["rgb"],"name":"LED","unique_id":"test_device_led","state_topic":"test_device/led/state",)") +
+           std::string(kDeviceJson)},
+      {"homeassistant/select/test_device/mode/config", "test_device/mode/set",
+       std::string(
+           R"({"command_topic":"test_device/mode/set","icon":"mdi:format-list-bulleted","entity_category":"config","options":["alpha","beta"],"name":"Mode","unique_id":"test_device_mode","state_topic":"test_device/mode/state",)") +
+           std::string(kDeviceJson)},
+      {"homeassistant/switch/test_device/relay/config", "test_device/relay/set",
+       std::string(
+           R"({"command_topic":"test_device/relay/set","name":"Relay","unique_id":"test_device_relay","state_topic":"test_device/relay/state",)") +
+           std::string(kDeviceJson)},
+      {"homeassistant/text/test_device/host/config", "test_device/host/set",
+       std::string(
+           R"({"command_topic":"test_device/host/set","optimistic":true,"icon":"mdi:form-textbox","entity_category":"config","name":"Host","unique_id":"test_device_host","state_topic":"test_device/host/state",)") +
+           std::string(kDeviceJson)},
+      {"homeassistant/time/test_device/wake/config", "test_device/wake/set",
+       std::string(
+           R"({"command_topic":"test_device/wake/set","icon":"mdi:alarm","name":"Wake","unique_id":"test_device_wake","state_topic":"test_device/wake/state",)") +
+           std::string(kDeviceJson)},
+  };
+
+  for (const auto& c : cases) {
+    const EnqueueCall* discovery = find_enqueue_call(c.discovery_topic);
+    ASSERT_NE(discovery, nullptr) << "Missing discovery for " << c.discovery_topic;
+    EXPECT_EQ(discovery->payload, c.expected_payload);
+    EXPECT_NE(find_subscribe_call(c.command_topic), nullptr);
+  }
+}
+
+TEST_F(EntitiesTest, DefaultLastWillTopic) {
+  start_device_and_connect();
+  EXPECT_EQ(MockMqtt::instance().last_will_topic(), "test_device/status");
+
+  device_.end();
+  MockMqtt::instance().reset();
+
+  auto cfg = device_config_;
+  cfg.append_mac_chars = 4;
+  device_.set_config(cfg);
+
+  const MacAddress& m = MacAddress::mine();
+  char mac_suffix[5];
+  std::snprintf(mac_suffix, sizeof(mac_suffix), "%02X%02X", m[4], m[5]);
+
+  start_device_and_connect();
+  EXPECT_EQ(MockMqtt::instance().last_will_topic(),
+            std::string("test_device_") + mac_suffix + "/status");
+}
+
+TEST_F(EntitiesTest, AppendMacCharsEdgeCasesAndEscaping) {
+  const MacAddress& m = MacAddress::mine();
+  char full_mac[13];
+  std::snprintf(full_mac, sizeof(full_mac), "%02X%02X%02X%02X%02X%02X", m[0], m[1], m[2], m[3],
+                m[4], m[5]);
+  const std::string mac_str(full_mac);
+
+  static constexpr Switch::Config kSwCfg = {};
+  Switch sw("relay", "Relay", kSwCfg);
+
+  // Odd length (3), full MAC (12), and clamped (> 12 -> 12)
+  for (uint8_t requested : {uint8_t{3}, uint8_t{12}, uint8_t{20}}) {
+    auto cfg = device_config_;
+    cfg.append_mac_chars = requested;
+    cfg.name = "Dev \"Quoted\"";
+    device_.set_config(cfg);
+
+    const uint8_t effective = requested <= 12 ? requested : 12;
+    const std::string suffix = mac_str.substr(12 - effective);
+
+    sjson::StackBuffer<1024> buf;
+    ASSERT_TRUE(sw.get_discovery_payload(buf));
+
+    EXPECT_EQ(
+        buf.view(),
+        R"({"command_topic":"test_device_)" + suffix +
+            R"(/relay/set","name":"Relay","unique_id":"test_device_)" + suffix +
+            R"(_relay","state_topic":"test_device_)" + suffix +
+            R"(/relay/state","device":{"identifiers":["test_device_)" + suffix + R"("],"name":")" +
+            suffix +
+            R"( Dev \"Quoted\"","manufacturer":"Test Manufacturer","model":"Test Model","sw_version":"1.0.0"}})");
+
+    // Verify command dispatch works with MAC-suffixed command topic
+    device_.dispatch_command("test_device_" + suffix + "/relay/set", "ON");
+    EXPECT_TRUE(sw.is_on());
+    device_.dispatch_command("test_device_" + suffix + "/relay/set", "OFF");
+    EXPECT_FALSE(sw.is_on());
+  }
+}
+
+TEST(PrinterTest, EscapedAndRawWriteModes) {
+  sjson::StackBuffer<128> escaped_buf;
+  sjson::Printer escaped(escaped_buf);
+  escaped.write("a\"b\\c\n");
+  escaped.write('\t');
+  escaped.write("plain");
+  EXPECT_EQ(escaped_buf.view(), R"(a\"b\\c\n\tplain)");
+
+  sjson::StackBuffer<128> raw_buf;
+  sjson::Printer raw(raw_buf, /*escaped=*/false);
+  raw.write("a\"b\\");
+  raw.write('/');
+  raw("%s\n", "end");
+  EXPECT_EQ(raw_buf.view(), "a\"b\\/end\n");
 }
 
 }  // namespace HAPPY::Test

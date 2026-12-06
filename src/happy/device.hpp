@@ -9,6 +9,7 @@
 namespace sjson {
 class Builder;
 class Buffer;
+class Printer;
 }  // namespace sjson
 
 namespace HAPPY {
@@ -58,10 +59,10 @@ class Device {
   explicit constexpr Device(const Config& config) : config_(config) {}
   virtual ~Device() = default;
 
-  const char* get_mac_chars(char (&buf)[16]) const;
-  const char* get_unique_id(char (&buf)[128], const char* object_id, char object_sep = '_') const;
-  const char* get_topic_prefix(char (&buf)[128], const char* object_id) const {
-    return get_unique_id(buf, object_id, '/');
+  void print_mac_chars(sjson::Printer& print) const;
+  void print_unique_id(sjson::Printer& print, const char* object_id, char object_sep = '_') const;
+  void print_topic_prefix(sjson::Printer& print, const char* object_id) const {
+    print_unique_id(print, object_id, '/');
   }
 
   const char* get_identifier_prefix() const { return config_.identifiers; }

@@ -35,10 +35,12 @@ void Entity::request_discovery() {
   device().poke();
 }
 
-void Entity::get_discovery_topic(topic_buf_t& buf) const {
-  topic_buf_t topic_prefix_buf;
-  const char* topic_prefix = device().get_topic_prefix(topic_prefix_buf, object_id_);
-  snprintf(buf, sizeof(buf), "homeassistant/%s/%s/config", domain(), topic_prefix);
+void Entity::print_discovery_topic(sjson::Printer& print) const {
+  print.write("homeassistant/");
+  print.write(domain());
+  print.write('/');
+  device().print_topic_prefix(print, object_id_);
+  print.write("/config");
 }
 
 size_t Entity::get_state_payload(sjson::Buffer& buffer) {
@@ -46,26 +48,14 @@ size_t Entity::get_state_payload(sjson::Buffer& buffer) {
 }
 
 void Entity::print_state_topic(sjson::Printer& print) const {
-  topic_buf_t topic_prefix_buf;
-  const char* topic_prefix = device().get_topic_prefix(topic_prefix_buf, object_id_);
-  print("%s/state", topic_prefix);
+  device().print_topic_prefix(print, object_id_);
+  print.write("/state");
 }
 
-const char* Entity::get_state_topic(topic_buf_t& buf) const {
-  topic_buf_t topic_prefix_buf;
-  const char* topic_prefix = device().get_topic_prefix(topic_prefix_buf, object_id_);
-  snprintf(buf, sizeof(buf), "%s/state", topic_prefix);
-  return buf;
-}
-
-void Entity::get_command_topic(topic_buf_t& buf) const {
-  if (!expects_commands()) {
-    buf[0] = '\0';
-    return;
-  }
-  topic_buf_t topic_prefix_buf;
-  const char* topic_prefix = device().get_topic_prefix(topic_prefix_buf, object_id_);
-  snprintf(buf, sizeof(buf), "%s/set", topic_prefix);
+void Entity::print_command_topic(sjson::Printer& print) const {
+  if (!expects_commands()) return;
+  device().print_topic_prefix(print, object_id_);
+  print.write("/set");
 }
 
 bool Entity::load_nvs_blob(void* dest, size_t size) const {
@@ -95,12 +85,10 @@ void Entity::save_nvs_blob(const void* src, size_t size) const {
 }
 
 bool Entity::emit_with_base_config(sjson::Buffer& buffer, sjson::Builder& builder) const {
-  char id_buf[128];
-  device().get_unique_id(id_buf, object_id_);
-
-  auto base_doc = stack_json(node("name", name_),        //
-                             node("unique_id", id_buf),  //
-                             node("state_topic", [&](auto& print) { print_state_topic(print); }));
+  auto base_doc =
+      stack_json(node("name", name_),  //
+                 node("unique_id", [&](auto& print) { device().print_unique_id(print, object_id_); }),
+                 node("state_topic", [&](auto& print) { print_state_topic(print); }));
 
   builder.add(base_doc);
   return device().emit_with(buffer, builder);

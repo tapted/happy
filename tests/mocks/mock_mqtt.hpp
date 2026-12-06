@@ -42,6 +42,7 @@ class MockMqtt {
   const std::vector<EnqueueCall>& enqueue_calls() const { return enqueue_calls_; }
   const std::vector<SubscribeCall>& subscribe_calls() const { return subscribe_calls_; }
   const std::vector<PublishCall>& publish_calls() const { return publish_calls_; }
+  const std::string& last_will_topic() const { return last_will_topic_; }
 
   void simulate_connect();
   void simulate_disconnect();
@@ -67,6 +68,7 @@ class MockMqtt {
   std::vector<EnqueueCall> enqueue_calls_;
   std::vector<SubscribeCall> subscribe_calls_;
   std::vector<PublishCall> publish_calls_;
+  std::string last_will_topic_;
 
   int next_msg_id_ = 1;
   esp_mqtt_client_handle_t active_client_ = reinterpret_cast<esp_mqtt_client_handle_t>(0x12345678);

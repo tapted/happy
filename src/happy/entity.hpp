@@ -14,8 +14,6 @@ class Printer;
 
 namespace HAPPY {
 
-using topic_buf_t = char[128];
-
 struct EntityConfig {
   const char* object_id;
   const char* name;
@@ -67,11 +65,9 @@ class Entity : public Core::IntrusiveNode<Entity> {
   void clear_flag(uint8_t flag) { flags_.fetch_and(~flag, std::memory_order_release); }
   void set_flag(uint8_t flag) { flags_.fetch_or(flag, std::memory_order_release); }
 
-  void get_discovery_topic(topic_buf_t& buf) const;
-
+  void print_discovery_topic(sjson::Printer& print) const;
   void print_state_topic(sjson::Printer& print) const;
-  const char* get_state_topic(topic_buf_t& buf) const;
-  void get_command_topic(topic_buf_t& buf) const;
+  void print_command_topic(sjson::Printer& print) const;
 
   virtual void load() {}
   virtual bool get_discovery_payload(sjson::Buffer& buffer) = 0;

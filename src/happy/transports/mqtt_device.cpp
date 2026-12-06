@@ -4,10 +4,10 @@
 #include <mqtt_client.h>
 #include <mutex>
 
-#include "stack_json/buffer.hpp"
-#include "happy/entity.hpp"
-
 #include "espbase/main_loop.hpp"
+#include "happy/entity.hpp"
+#include "stack_json/buffer.hpp"
+#include "stack_json/printer.hpp"
 
 namespace HAPPY::Transports {
 
@@ -33,13 +33,14 @@ void MqttDevice::end() {
 EspResult<void> MqttDevice::begin(const esp_mqtt_client_config_t& mqtt_cfg) {
   // 1. Run the two-phase initialization to allocate topics safely
   Device::begin();
-  
+
   esp_mqtt_client_config_t config_with_lwt = mqtt_cfg;
+  sjson::StackBuffer<128> lwt_topic_buf;
   // Set a default last will topic if none is provided
   if (config_with_lwt.session.last_will.topic == nullptr) {
-    topic_buf_t lwt_topic_buf{};
-    get_topic_prefix(lwt_topic_buf, MqttDevice::kStatusIdentifier);
-    config_with_lwt.session.last_will.topic = lwt_topic_buf;
+    sjson::Printer lwt_printer(lwt_topic_buf, /*escaped=*/false);
+    print_topic_prefix(lwt_printer, MqttDevice::kStatusIdentifier);
+    config_with_lwt.session.last_will.topic = lwt_topic_buf.c_str();
     config_with_lwt.session.last_will.msg = "offline";
     config_with_lwt.session.last_will.msg_len = 7;
     config_with_lwt.session.last_will.qos = 1;
@@ -119,10 +120,14 @@ void MqttDevice::pump_queue() {
     return;
   }
 
+  sjson::StackBuffer<128> topic;
+  sjson::Printer topic_printer(topic, /*escaped=*/false);
+
   if (was_disconnected) {
-    char buf[128];
-    get_unique_id(buf, "");
-    ESP_LOGI(TAG, "Connected to broker as %s. Pumping %zu entities.", buf, entities_.count_items());
+    print_unique_id(topic_printer, "");
+    ESP_LOGI(TAG, "Connected to broker as %s. Pumping %zu entities.", topic.c_str(),
+             entities_.count_items());
+    topic.reset();
     was_disconnected = false;
     have_logged_since_reconnected = false;
     pump_count = 0;
@@ -132,8 +137,6 @@ void MqttDevice::pump_queue() {
 
   constexpr int MAX_IN_FLIGHT = 2;
   int msg_id = 0;
-  topic_buf_t topic;
-  topic[0] = '\0';
 
   for (Entity& entity : entities_) {
     const uint8_t pending_flags = entity.get_pending_flags();
@@ -142,44 +145,45 @@ void MqttDevice::pump_queue() {
     // Block if the ACK window is full - we'll need to be poked!
     if (pending_acks_.load(std::memory_order_acquire) >= MAX_IN_FLIGHT) break;
 
+    topic.reset();
     buffer.reset();
 
     if (pending_flags & Entity::FLAG_DISCOVERY) {
-      entity.get_discovery_topic(topic);
+      entity.print_discovery_topic(topic_printer);
       if (!entity.get_discovery_payload(buffer)) {
-        ESP_LOGW(TAG, "Failed to get discovery payload for topic: %s (too big?)", topic);
+        ESP_LOGW(TAG, "Failed to get discovery payload for topic: %s (too big?)", topic.c_str());
         continue;
       }
-      msg_id = mqtt_enqueue(topic, buffer.c_str(), 1, 1);
+      msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 1, 1);
       if (msg_id >= 0) {
         entity.clear_flag(Entity::FLAG_DISCOVERY);
         pending_acks_.fetch_add(1, std::memory_order_relaxed);
       }
 
     } else if (pending_flags & Entity::FLAG_SUBSCRIBE) {
-      entity.get_command_topic(topic);
-      msg_id = esp_mqtt_client_subscribe_single(client_, topic, 1);
+      entity.print_command_topic(topic_printer);
+      msg_id = esp_mqtt_client_subscribe_single(client_, topic.c_str(), 1);
       if (msg_id >= 0) {
         entity.clear_flag(Entity::FLAG_SUBSCRIBE);
         pending_acks_.fetch_add(1, std::memory_order_relaxed);
-        ESP_LOGI(TAG, "Subscribed to topic: %s", topic);
+        ESP_LOGI(TAG, "Subscribed to topic: %s", topic.c_str());
       } else if (msg_id == -2) {
-        ESP_LOGW(TAG, "Outbox full. Failed to subscribe to topic: %s", topic);
+        ESP_LOGW(TAG, "Outbox full. Failed to subscribe to topic: %s", topic.c_str());
       } else if (msg_id == -1) {
-        ESP_LOGW(TAG, "Failed to subscribe to topic: %s", topic);
+        ESP_LOGW(TAG, "Failed to subscribe to topic: %s", topic.c_str());
       }
 
     } else if (pending_flags & Entity::FLAG_STATE) {
       // Clear First. If state changes after reading here, we'll read it again on the next pump.
       entity.clear_flag(Entity::FLAG_STATE);
 
-      entity.get_state_topic(topic);
+      entity.print_state_topic(topic_printer);
       int qos = entity.get_state_qos();
       int retain = entity.get_state_retain();
 
       if (!entity.get_state_payload(buffer)) {
         if (buffer.bad()) {
-          ESP_LOGW(TAG, "Failed to get state payload for topic: %s (too big?)", topic);
+          ESP_LOGW(TAG, "Failed to get state payload for topic: %s (too big?)", topic.c_str());
           buffer.reset();  // Clear the buffer so we don't send garbage.
         }
       }
@@ -187,7 +191,7 @@ void MqttDevice::pump_queue() {
       if (qos > 0) {
         // --- CRITICAL STATE (QoS 1) ---
         // Puts it in the sliding window. Must receive an ACK.
-        msg_id = mqtt_enqueue(topic, buffer.c_str(), qos, retain);
+        msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), qos, retain);
         if (msg_id >= 0) {
           pending_acks_.fetch_add(1, std::memory_order_relaxed);
         } else {
@@ -197,7 +201,7 @@ void MqttDevice::pump_queue() {
       } else {
         // --- EPHEMERAL TELEMETRY (QoS 0) ---
         // Fire and forget (flag remains cleared regardless).
-        msg_id = mqtt_enqueue(topic, buffer.c_str(), 0, 0);
+        msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 0, 0);
       }
     }
   }
@@ -207,7 +211,8 @@ void MqttDevice::pump_queue() {
     have_logged_since_reconnected = true;
   } else if (!is_idle()) {
     ESP_LOGD(TAG, "Pump %d complete. Pending ACKs: %d. Last topic: %s, last msg_id: %d",
-             int{pump_count}, int{pending_acks_.load(std::memory_order_acquire)}, topic, msg_id);
+             int{pump_count}, int{pending_acks_.load(std::memory_order_acquire)}, topic.c_str(),
+             msg_id);
   }
 
   // TODO: If we fail to enqueue a message, we need to schedule a delayed retry. Otherwise, if the

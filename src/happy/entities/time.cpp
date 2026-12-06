@@ -20,11 +20,10 @@ Time::Time(const char* object_id, const char* name, const Config& config, void* 
 
 bool Time::get_discovery_payload(sjson::Buffer& buffer) {
   sjson::StackBuilder<32> builder;  // Max 32 entries.
-  topic_buf_t command_topic;
-  get_command_topic(command_topic);
 
-  auto doc = stack_json(node("command_topic", command_topic),  //
-                        node_if("icon", config_.icon));
+  auto doc =
+      stack_json(node("command_topic", [&](auto& print) { print_command_topic(print); }),  //
+                 node_if("icon", config_.icon));
 
   builder.add(doc);
   return this->emit_with_base_config(buffer, builder);

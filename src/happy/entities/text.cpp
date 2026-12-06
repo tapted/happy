@@ -22,16 +22,15 @@ TextBase::TextBase(const char* object_id, const char* name, const Config& config
 
 bool TextBase::get_discovery_payload(sjson::Buffer& out) {
   sjson::StackBuilder<32> builder;  // Max 32 entries.
-  topic_buf_t command_topic;
-  get_command_topic(command_topic);
 
   // optimistic:true because HA won't update to show sanitised payloads and will leave the text
   // field in a dirty state when the sanitised payload is unchanged. Optimistic means the text field
   // always gets dirty and will return to the sanitised payload when it changes.
-  auto doc = stack_json(node("command_topic", command_topic),  //
-                        node("optimistic", true),              //
-                        node_if("icon", config_.icon),         //
-                        node_if("entity_category", config_.entity_category));
+  auto doc =
+      stack_json(node("command_topic", [&](auto& print) { print_command_topic(print); }),  //
+                 node("optimistic", true),                                                 //
+                 node_if("icon", config_.icon),                                            //
+                 node_if("entity_category", config_.entity_category));
 
   builder.add(doc);
   return this->emit_with_base_config(out, builder);

@@ -18,16 +18,14 @@ Light::Light(const char* object_id, const char* name, const Config& config)
 
 bool Light::get_discovery_payload(sjson::Buffer& buffer) {
   sjson::StackBuilder<32> builder;  // Max 32 entries.
-  topic_buf_t command_topic;
-  get_command_topic(command_topic);
 
   bool has_modes = config_.supports_rgb || config_.supports_brightness;
 
   auto doc = stack_json(
-      node("schema", "json"),                                    //
-      node("command_topic", command_topic),                      //
-      node("optimistic", false),                                 //
-      node_if("icon", config_.icon),                             //
+      node("schema", "json"),                                                      //
+      node("command_topic", [&](auto& print) { print_command_topic(print); }),     //
+      node("optimistic", false),                                                   //
+      node_if("icon", config_.icon),                                               //
       node_if(config_.supports_brightness, "brightness", true),  //  Supports brightness with rgb
       node_if(has_modes, "color_mode", true),                    //
       node_if(has_modes, "supported_color_modes",
