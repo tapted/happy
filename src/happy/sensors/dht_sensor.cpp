@@ -132,13 +132,7 @@ bool DhtSensorReader::refresh() {
 
     // Lock CPU at max frequency (also prevents light sleep / DFS transitions) while dht_read_data()
     // bit-bangs microsecond-sensitive pulses inside its critical section.
-    static constinit PmLock cpu_lock{PmLock::CpuFreqMax};
-    static bool pm_lock_inited = false;
-    if (!pm_lock_inited) {
-      cpu_lock.enable(true, "dht_read");
-      pm_lock_inited = true;
-    }
-    ScopedPmLock pm_guard(cpu_lock);
+    ScopedPmLock pm_guard(PmLock::CpuFreqMax);
 
     if (EspError err =
             dht_read_data(type, pin_, &reading.humidity_tenths, &reading.temperature_tenths)) {
