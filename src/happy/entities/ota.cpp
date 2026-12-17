@@ -1,6 +1,7 @@
 #include "happy/entities/ota.hpp"
 
 #include <esp_app_desc.h>
+#include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_https_ota.h>
 #include <esp_log.h>
@@ -20,12 +21,20 @@ static constexpr char NAMESPACE[] = "ha_ota";
 static void perform_ota(const char* url, const char* new_version_str) {
   ESP_LOGI(TAG, "Downloading firmware: %s (version: %s)", url, new_version_str);
 
+  wifi_ps_type_t prev_ps = WIFI_PS_MIN_MODEM;
+  esp_wifi_get_ps(&prev_ps);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+
   esp_http_client_config_t ota_client_config{};
   ota_client_config.url = url;
   ota_client_config.keep_alive_enable = true;
+  ota_client_config.buffer_size = 8192;
 
   esp_https_ota_config_t ota_config{};
   ota_config.http_config = &ota_client_config;
+#if CONFIG_SPIRAM
+  ota_config.buffer_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+#endif
 
   esp_err_t ret = esp_https_ota(&ota_config);
   if (ret == ESP_OK) {
@@ -44,6 +53,7 @@ static void perform_ota(const char* url, const char* new_version_str) {
     esp_wifi_stop();
     esp_restart();
   } else {
+    esp_wifi_set_ps(prev_ps);
     ESP_LOGE(TAG, "OTA Failed: %s", esp_err_to_name(ret));
   }
 }
