@@ -4,7 +4,7 @@
 #include <string_view>
 #include <type_traits>
 
-#include "happy/core/intrusive_list.hpp"
+#include "espbase/intrusive_list.hpp"
 
 namespace sjson {
 class Builder;
@@ -87,7 +87,7 @@ class Device {
   void begin();
 
   // Parses JSON and routes it to the matching entity
-  void dispatch_command(std::string_view topic, std::string_view payload) const;
+  void dispatch_command(std::string_view topic, std::string_view payload);
 
   size_t entity_count() const;
 
@@ -98,7 +98,7 @@ class Device {
   void reset_loaded() { loaded_ = false; }
 
   Config config_;
-  Core::IntrusiveList<Entity> entities_;
+  IntrusiveList<Entity> entities_;
   bool loaded_ = false;
 };
 

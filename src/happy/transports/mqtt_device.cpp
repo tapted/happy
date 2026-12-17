@@ -126,7 +126,7 @@ void MqttDevice::pump_queue() {
   if (was_disconnected) {
     print_unique_id(topic_printer, "");
     ESP_LOGI(TAG, "Connected to broker as %s. Pumping %zu entities.", topic.c_str(),
-             entities_.count_items());
+             entities_.size());
     topic.reset();
     was_disconnected = false;
     have_logged_since_reconnected = false;

@@ -82,7 +82,7 @@ void Device::unregister_entity(HAPPY::Entity* entity) {
   entities_.remove(entity);
 }
 
-size_t Device::entity_count() const { return entities_.count_items(); }
+size_t Device::entity_count() const { return entities_.size(); }
 
 void Device::republish_all() {
   for (Entity& entity : entities_) {
@@ -107,7 +107,7 @@ void Device::begin() {
   load();
 }
 
-void Device::dispatch_command(std::string_view topic, std::string_view payload) const {
+void Device::dispatch_command(std::string_view topic, std::string_view payload) {
   sjson::StackBuffer<128> command_topic;
   sjson::Printer topic_printer(command_topic, /*escaped=*/false);
   for (Entity& entity : entities_) {

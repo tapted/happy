@@ -4,7 +4,7 @@
 #include <cstring>
 #include <string_view>
 
-#include "happy/core/intrusive_list.hpp"
+#include "espbase/intrusive_list.hpp"
 
 namespace sjson {
 class Buffer;
@@ -26,7 +26,7 @@ struct EntityConfig {
   bool expects_commands = false;
 };
 
-class Entity : public Core::IntrusiveNode<Entity> {
+class Entity : public IntrusiveNode<Entity> {
  protected:
   const char* const object_id_;
   const char* const name_;
