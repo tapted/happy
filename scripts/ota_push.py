@@ -8,7 +8,10 @@ import threading
 import time
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, HTTPServer
+import paho.mqtt.client as mqtt
 import paho.mqtt.publish as publish
+
+OTA_PORT = 8032
 
 download_started = threading.Event()
 download_finished = threading.Event()
@@ -84,6 +87,152 @@ def get_dynamic_version(repo_dir, base_version):
 
     return f"{base_version}-{current_hash}-r{rev}"
 
+def normalize_url(url):
+    u = url.strip().rstrip('/')
+    if u and '://' not in u:
+        u = f"http://{u}"
+    return u
+
+def print_big_warning(title, lines):
+    border = "!" * 72
+    print(f"\n{border}", flush=True)
+    print(f"  WARNING: {title}", flush=True)
+    for line in lines:
+        print(f"  {line}", flush=True)
+    print(f"{border}\n", flush=True)
+
+def create_mqtt_client():
+    if hasattr(mqtt, "CallbackAPIVersion"):
+        return mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    return mqtt.Client()
+
+def prompt_yes_no(prompt):
+    try:
+        answer = input(prompt).strip().lower()
+    except EOFError:
+        return False
+    return answer in ('y', 'yes')
+
+def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project, expected_url):
+    """Inspect retained ota_server/ota_project MQTT state before triggering OTA.
+
+    Returns True to proceed with OTA, or False to abort.
+    """
+    parts = trigger_topic.rsplit('/', 2)
+    if len(parts) != 3 or parts[2] != 'set':
+        print(f"[OTA] Cannot derive device prefix from topic '{trigger_topic}'; skipping MQTT pre-flight check.", flush=True)
+        return True
+
+    device_prefix = parts[0]
+    server_state_topic = f"{device_prefix}/ota_server/state"
+    server_set_topic = f"{device_prefix}/ota_server/set"
+    project_state_topic = f"{device_prefix}/ota_project/state"
+
+    state = {}
+    connected = threading.Event()
+    server_updated = threading.Event()
+    expected_norm = normalize_url(expected_url)
+
+    def on_connect(client, userdata, flags, reason_code, *args):
+        client.subscribe([(server_state_topic, 0), (project_state_topic, 0)])
+        connected.set()
+
+    def on_message(client, userdata, msg):
+        payload = msg.payload.decode('utf-8', errors='replace').strip()
+        state[msg.topic] = payload
+        if msg.topic == server_state_topic and normalize_url(payload) == expected_norm:
+            server_updated.set()
+
+    client = create_mqtt_client()
+    if user and password:
+        client.username_pw_set(user, password)
+    client.on_connect = on_connect
+    client.on_message = on_message
+
+    try:
+        client.connect(broker, 1883, keepalive=30)
+    except Exception as e:
+        print(f"[OTA] Failed to connect to MQTT broker {broker}: {e}", flush=True)
+        return False
+
+    client.loop_start()
+    try:
+        if not connected.wait(timeout=5.0):
+            print(f"[OTA] Timed out connecting to MQTT broker {broker}.", flush=True)
+            return False
+
+        # Wait briefly for retained messages on both state topics.
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            if server_state_topic in state and project_state_topic in state:
+                break
+            time.sleep(0.05)
+
+        device_project = state.get(project_state_topic)
+        device_server = state.get(server_state_topic)
+
+        # 1. Check project match — never offer to change ota_project automatically.
+        if device_project is None:
+            print_big_warning(
+                "OTA PROJECT STATE UNKNOWN",
+                [
+                    f"No retained message received on '{project_state_topic}'.",
+                    f"Pushing project: '{expected_project}'.",
+                    "The device may be offline or has not published its state yet.",
+                ],
+            )
+        elif device_project != expected_project:
+            print_big_warning(
+                "OTA PROJECT MISMATCH",
+                [
+                    f"Device '{device_prefix}' expects project : '{device_project or '(empty)'}'",
+                    f"This build is pushing project   : '{expected_project}'",
+                    "Refusing to auto-change ota_project (wrong board/preset could brick the device).",
+                    "Fix the preset or update ota_project manually in Home Assistant if intentional.",
+                ],
+            )
+            if not prompt_yes_no("Continue anyway? [y/N]: "):
+                print("[OTA] Aborted due to project mismatch.", flush=True)
+                return False
+
+        # 2. Check server URL — auto-set if unset, otherwise warn and offer to update.
+        def set_server_url_and_wait():
+            server_updated.clear()
+            print(f"[OTA] Setting {server_set_topic} -> {expected_url}", flush=True)
+            info = client.publish(server_set_topic, payload=expected_url)
+            info.wait_for_publish(timeout=5.0)
+            print("[OTA] Waiting for ota_server update to propagate to device...", flush=True)
+            if server_updated.wait(timeout=3.0):
+                print(f"[OTA] Device confirmed ota_server = {state.get(server_state_topic)}", flush=True)
+                time.sleep(0.5)
+            else:
+                # Fallback settle wait in case device doesn't echo retained state immediately
+                print("[OTA] No state echo yet; waiting 1.5s for propagation...", flush=True)
+                time.sleep(1.5)
+
+        if not device_server:
+            print(f"[OTA] Device ota_server is unset; auto-configuring to {expected_url}", flush=True)
+            set_server_url_and_wait()
+        elif normalize_url(device_server) != expected_norm:
+            print_big_warning(
+                "OTA SERVER URL MISMATCH",
+                [
+                    f"Device '{device_prefix}' ota_server is : '{device_server}'",
+                    f"This host is serving at         : '{expected_url}'",
+                ],
+            )
+            if prompt_yes_no(f"Update device ota_server to '{expected_url}'? [y/N]: "):
+                set_server_url_and_wait()
+            else:
+                print(f"[OTA] Keeping existing ota_server ('{device_server}').", flush=True)
+        else:
+            print(f"[OTA] Device MQTT config OK (project={device_project}, server={device_server})", flush=True)
+
+        return True
+    finally:
+        client.loop_stop()
+        client.disconnect()
+
 def main():
     parser = argparse.ArgumentParser(description="HAPPY Firmware Local OTA Server")
     parser.add_argument("--bin", required=True, help="Path to the compiled .bin file")
@@ -99,7 +248,14 @@ def main():
     repo_dir = os.getcwd() 
     build_dir = os.path.dirname(os.path.abspath(args.bin))
     bin_filename = os.path.basename(args.bin)
-    
+    local_ip = get_local_ip()
+    expected_url = f"http://{local_ip}:{OTA_PORT}"
+
+    if not preflight_check_mqtt(
+        args.broker, args.user, args.password, args.topic, args.project, expected_url
+    ):
+        return
+
     # Generate the dynamic version!
     dynamic_version = get_dynamic_version(repo_dir, args.base_version)
     
@@ -116,13 +272,12 @@ def main():
     print(f"[OTA] Generated manifest.json -> Version: {dynamic_version}", flush=True)
 
     os.chdir(build_dir)
-    server = HTTPServer(('0.0.0.0', 8032), OtaRequestHandler)
+    server = HTTPServer(('0.0.0.0', OTA_PORT), OtaRequestHandler)
     server_thread = threading.Thread(target=server.serve_forever)
     server_thread.daemon = True
     server_thread.start()
     
-    local_ip = get_local_ip()
-    print(f"[OTA] Hosting firmware at http://{local_ip}:8032", flush=True)
+    print(f"[OTA] Hosting firmware at {expected_url}", flush=True)
     print(f"[OTA] Pushing MQTT trigger to {args.topic} on {args.broker}...", flush=True)
     
     time.sleep(0.5)

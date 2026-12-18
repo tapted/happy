@@ -12,7 +12,7 @@ namespace HAPPY::Entities {
 
 class OtaController {
  public:
-  explicit OtaController(const char* base_version);
+  explicit OtaController(const char* base_version, const char* default_project = nullptr);
 
   size_t get_current_version(sjson::Buffer& buffer) const;
 

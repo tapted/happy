@@ -155,11 +155,13 @@ static constexpr Sensor::Config kBaseVersionCfg = {
         },
 };
 
-OtaController::OtaController(const char* base_version)
+OtaController::OtaController(const char* base_version, const char* default_project)
     : base_version_(base_version),
       server_url_("ota_server", "OTA Server IP", kServerUrlCfg),
-      // TODO: default this to esp_app_get_description()->project_name
-      project_name_("ota_project", "OTA Project Name", kProjectNameCfg),
+      project_name_("ota_project", "OTA Project Name", kProjectNameCfg,
+                    (default_project && default_project[0] != '\0')
+                        ? default_project
+                        : esp_app_get_description()->project_name),
       update_btn_("ota_trigger", "Check & Apply Update",
                   []() -> const Button::Config& {
                     static constexpr Button::Config cfg = {
