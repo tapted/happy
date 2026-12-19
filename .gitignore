@@ -1,2 +1,3 @@
 src/happy/todos.md
 tests/build
+*.pyc

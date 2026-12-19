@@ -65,27 +65,49 @@ def get_git_hash(repo_dir):
     except Exception:
         return "nogit"
 
-def get_dynamic_version(repo_dir, base_version):
+def load_ota_state(repo_dir):
     state_file = os.path.join(repo_dir, '.ota_revision.json')
-    current_hash = get_git_hash(repo_dir)
-    rev = 1
-
-    # Read existing state
     if os.path.exists(state_file):
         try:
             with open(state_file, 'r') as f:
-                state = json.load(f)
-            # If the git hash hasn't changed, increment the counter
-            if state.get("hash") == current_hash:
-                rev = state.get("rev", 0) + 1
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
         except Exception:
-            pass # Reset to 1 on parse error
+            pass
+    return {}
 
-    # Save new state
+def save_ota_state(repo_dir, state):
+    state_file = os.path.join(repo_dir, '.ota_revision.json')
     with open(state_file, 'w') as f:
-        json.dump({"hash": current_hash, "rev": rev}, f)
+        json.dump(state, f, indent=2)
+
+def get_dynamic_version(repo_dir, base_version):
+    state = load_ota_state(repo_dir)
+    current_hash = get_git_hash(repo_dir)
+    rev = 1
+
+    # If the git hash hasn't changed, increment the counter
+    if state.get("hash") == current_hash:
+        rev = state.get("rev", 0) + 1
+
+    state["hash"] = current_hash
+    state["rev"] = rev
+    save_ota_state(repo_dir, state)
 
     return f"{base_version}-{current_hash}-r{rev}"
+
+def load_ota_config(repo_dir, config_path=None):
+    path = config_path or os.path.join(repo_dir, '.ota_config.json')
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, 'r') as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception as e:
+        print(f"[OTA] Warning: failed to parse {path}: {e}", flush=True)
+        return {}
 
 def normalize_url(url):
     u = url.strip().rstrip('/')
@@ -113,34 +135,123 @@ def prompt_yes_no(prompt):
         return False
     return answer in ('y', 'yes')
 
-def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project, expected_url):
-    """Inspect retained ota_server/ota_project MQTT state before triggering OTA.
+def select_discovered_device(repo_dir, expected_project, devices):
+    """Pick a device matching expected_project from discovered MQTT devices.
 
-    Returns True to proceed with OTA, or False to abort.
+    devices: dict[device_prefix, {"project": str|None, "server": str|None}]
+    Returns selected device_prefix or None to abort.
     """
-    parts = trigger_topic.rsplit('/', 2)
-    if len(parts) != 3 or parts[2] != 'set':
-        print(f"[OTA] Cannot derive device prefix from topic '{trigger_topic}'; skipping MQTT pre-flight check.", flush=True)
-        return True
+    matching = sorted(
+        dev for dev, info in devices.items() if info.get("project") == expected_project
+    )
+    others = sorted(
+        dev for dev, info in devices.items() if info.get("project") != expected_project
+    )
 
-    device_prefix = parts[0]
-    server_state_topic = f"{device_prefix}/ota_server/state"
-    server_set_topic = f"{device_prefix}/ota_server/set"
-    project_state_topic = f"{device_prefix}/ota_project/state"
+    if len(matching) == 1:
+        chosen = matching[0]
+        print(f"[OTA] Auto-selected '{chosen}' (only device matching project '{expected_project}').", flush=True)
+        return chosen
 
-    state = {}
+    if len(matching) == 0:
+        lines = [f"No MQTT devices found with ota_project == '{expected_project}'."]
+        if others:
+            lines.append("Other devices seen on broker:")
+            for dev in others:
+                proj = devices[dev].get("project") or "(unset)"
+                lines.append(f"  - {dev}  (ota_project: {proj})")
+        else:
+            lines.append("No retained +/ota_project/state messages were seen on the broker.")
+        lines.append("Check that the right preset is selected, or set OTA_DEVICE=<device> to target explicitly.")
+        print_big_warning("NO MATCHING OTA DEVICES FOUND", lines)
+        return None
+
+    # Multiple matching devices — prompt with last-used device as default.
+    ota_state = load_ota_state(repo_dir)
+    last_devices = ota_state.get("last_devices") if isinstance(ota_state.get("last_devices"), dict) else {}
+    last_used = last_devices.get(expected_project)
+    default_idx = matching.index(last_used) if last_used in matching else 0
+
+    print(f"\n[OTA] Multiple devices match project '{expected_project}':", flush=True)
+    for idx, dev in enumerate(matching, start=1):
+        srv = devices[dev].get("server") or "(unset)"
+        tag = "  [default]" if (idx - 1) == default_idx else ""
+        print(f"  [{idx}] {dev}  (server: {srv}){tag}", flush=True)
+
+    while True:
+        try:
+            raw = input(f"Select device [{default_idx + 1}] (or 'q' to abort): ").strip()
+        except EOFError:
+            print(f"[OTA] Non-interactive stdin; using default '{matching[default_idx]}'.", flush=True)
+            chosen = matching[default_idx]
+            break
+        if raw == "":
+            chosen = matching[default_idx]
+            break
+        if raw.lower() in ('q', 'quit', 'exit'):
+            print("[OTA] Aborted.", flush=True)
+            return None
+        if raw.isdigit():
+            choice = int(raw) - 1
+            if 0 <= choice < len(matching):
+                chosen = matching[choice]
+                break
+        if raw in matching:
+            chosen = raw
+            break
+        print(f"Invalid selection '{raw}'. Enter 1-{len(matching)} or 'q'.", flush=True)
+
+    last_devices[expected_project] = chosen
+    ota_state["last_devices"] = last_devices
+    save_ota_state(repo_dir, ota_state)
+    return chosen
+
+def resolve_and_preflight_mqtt(
+    repo_dir, broker, broker_port, user, password, explicit_topic, expected_project, expected_url
+):
+    """Discover/validate target device and inspect retained ota_server/ota_project MQTT state.
+
+    Returns the trigger topic (e.g. 'puck_1E80/ota_trigger/set') to publish to, or None to abort.
+    """
+    explicit_prefix = None
+    if explicit_topic:
+        parts = explicit_topic.rsplit('/', 2)
+        if len(parts) == 3 and parts[2] == 'set':
+            explicit_prefix = parts[0]
+        else:
+            print(f"[OTA] Cannot derive device prefix from topic '{explicit_topic}'; skipping MQTT pre-flight check.", flush=True)
+            return explicit_topic
+
+    devices = {}
     connected = threading.Event()
     server_updated = threading.Event()
     expected_norm = normalize_url(expected_url)
+    watch_server_topic = [None]
 
     def on_connect(client, userdata, flags, reason_code, *args):
-        client.subscribe([(server_state_topic, 0), (project_state_topic, 0)])
+        if explicit_prefix:
+            client.subscribe([
+                (f"{explicit_prefix}/ota_server/state", 0),
+                (f"{explicit_prefix}/ota_project/state", 0),
+            ])
+        else:
+            client.subscribe([
+                ("+/ota_server/state", 0),
+                ("+/ota_project/state", 0),
+            ])
         connected.set()
 
     def on_message(client, userdata, msg):
         payload = msg.payload.decode('utf-8', errors='replace').strip()
-        state[msg.topic] = payload
-        if msg.topic == server_state_topic and normalize_url(payload) == expected_norm:
+        parts = msg.topic.rsplit('/', 2)
+        if len(parts) == 3 and parts[2] == 'state':
+            prefix, entity = parts[0], parts[1]
+            entry = devices.setdefault(prefix, {})
+            if entity == 'ota_project':
+                entry["project"] = payload
+            elif entity == 'ota_server':
+                entry["server"] = payload
+        if watch_server_topic[0] and msg.topic == watch_server_topic[0] and normalize_url(payload) == expected_norm:
             server_updated.set()
 
     client = create_mqtt_client()
@@ -150,26 +261,42 @@ def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project
     client.on_message = on_message
 
     try:
-        client.connect(broker, 1883, keepalive=30)
+        client.connect(broker, broker_port, keepalive=30)
     except Exception as e:
-        print(f"[OTA] Failed to connect to MQTT broker {broker}: {e}", flush=True)
-        return False
+        print(f"[OTA] Failed to connect to MQTT broker {broker}:{broker_port}: {e}", flush=True)
+        return None
 
     client.loop_start()
     try:
         if not connected.wait(timeout=5.0):
-            print(f"[OTA] Timed out connecting to MQTT broker {broker}.", flush=True)
-            return False
+            print(f"[OTA] Timed out connecting to MQTT broker {broker}:{broker_port}.", flush=True)
+            return None
 
-        # Wait briefly for retained messages on both state topics.
+        # Wait briefly for retained messages on state topics.
         deadline = time.monotonic() + 1.5
         while time.monotonic() < deadline:
-            if server_state_topic in state and project_state_topic in state:
-                break
+            if explicit_prefix:
+                entry = devices.get(explicit_prefix, {})
+                if "project" in entry and "server" in entry:
+                    break
             time.sleep(0.05)
 
-        device_project = state.get(project_state_topic)
-        device_server = state.get(server_state_topic)
+        if explicit_prefix:
+            device_prefix = explicit_prefix
+            trigger_topic = explicit_topic
+        else:
+            device_prefix = select_discovered_device(repo_dir, expected_project, devices)
+            if not device_prefix:
+                return None
+            trigger_topic = f"{device_prefix}/ota_trigger/set"
+
+        entry = devices.get(device_prefix, {})
+        device_project = entry.get("project")
+        device_server = entry.get("server")
+        server_state_topic = f"{device_prefix}/ota_server/state"
+        server_set_topic = f"{device_prefix}/ota_server/set"
+        project_state_topic = f"{device_prefix}/ota_project/state"
+        watch_server_topic[0] = server_state_topic
 
         # 1. Check project match — never offer to change ota_project automatically.
         if device_project is None:
@@ -193,7 +320,7 @@ def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project
             )
             if not prompt_yes_no("Continue anyway? [y/N]: "):
                 print("[OTA] Aborted due to project mismatch.", flush=True)
-                return False
+                return None
 
         # 2. Check server URL — auto-set if unset, otherwise warn and offer to update.
         def set_server_url_and_wait():
@@ -203,7 +330,7 @@ def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project
             info.wait_for_publish(timeout=5.0)
             print("[OTA] Waiting for ota_server update to propagate to device...", flush=True)
             if server_updated.wait(timeout=3.0):
-                print(f"[OTA] Device confirmed ota_server = {state.get(server_state_topic)}", flush=True)
+                print(f"[OTA] Device confirmed ota_server = {devices.get(device_prefix, {}).get('server')}", flush=True)
                 time.sleep(0.5)
             else:
                 # Fallback settle wait in case device doesn't echo retained state immediately
@@ -228,7 +355,7 @@ def preflight_check_mqtt(broker, user, password, trigger_topic, expected_project
         else:
             print(f"[OTA] Device MQTT config OK (project={device_project}, server={device_server})", flush=True)
 
-        return True
+        return trigger_topic
     finally:
         client.loop_stop()
         client.disconnect()
@@ -238,22 +365,46 @@ def main():
     parser.add_argument("--bin", required=True, help="Path to the compiled .bin file")
     parser.add_argument("--project", required=True, help="Project name")
     parser.add_argument("--base-version", required=True, help="Base Firmware version (e.g., 1.0.0)")
-    parser.add_argument("--broker", required=True, help="MQTT Broker IP")
-    parser.add_argument("--topic", required=True, help="MQTT Trigger Topic")
+    parser.add_argument("--config", required=False, help="Path to .ota_config.json", default=None)
+    parser.add_argument("--broker", required=False, help="MQTT Broker IP", default=None)
+    parser.add_argument("--port", required=False, type=int, help="MQTT Broker Port", default=None)
+    parser.add_argument("--topic", required=False, help="MQTT Trigger Topic (auto-discovered if omitted)", default=None)
     parser.add_argument("--user", required=False, help="MQTT Username", default=None)
     parser.add_argument("--password", required=False, help="MQTT Password", default=None)
     args = parser.parse_args()
 
     # We assume the script is run from the project root (where .git is)
-    repo_dir = os.getcwd() 
+    repo_dir = os.getcwd()
+    cfg = load_ota_config(repo_dir, args.config)
+
+    broker = args.broker or os.environ.get("OTA_BROKER") or cfg.get("broker")
+    broker_port = args.port or int(os.environ.get("OTA_MQTT_PORT") or cfg.get("port") or 1883)
+    user = args.user or os.environ.get("OTA_USER") or cfg.get("user")
+    password = args.password or os.environ.get("OTA_PASSWORD") or cfg.get("password")
+
+    if not broker:
+        print(
+            "[OTA] Error: MQTT broker not configured. Create '.ota_config.json' with "
+            '{"broker": "...", "user": "...", "password": "..."} or pass --broker.',
+            flush=True,
+        )
+        return
+
+    explicit_topic = args.topic
+    if not explicit_topic:
+        env_device = os.environ.get("OTA_DEVICE", "").strip()
+        if env_device:
+            explicit_topic = env_device if '/' in env_device else f"{env_device}/ota_trigger/set"
+
     build_dir = os.path.dirname(os.path.abspath(args.bin))
     bin_filename = os.path.basename(args.bin)
     local_ip = get_local_ip()
     expected_url = f"http://{local_ip}:{OTA_PORT}"
 
-    if not preflight_check_mqtt(
-        args.broker, args.user, args.password, args.topic, args.project, expected_url
-    ):
+    trigger_topic = resolve_and_preflight_mqtt(
+        repo_dir, broker, broker_port, user, password, explicit_topic, args.project, expected_url
+    )
+    if not trigger_topic:
         return
 
     # Generate the dynamic version!
@@ -278,14 +429,14 @@ def main():
     server_thread.start()
     
     print(f"[OTA] Hosting firmware at {expected_url}", flush=True)
-    print(f"[OTA] Pushing MQTT trigger to {args.topic} on {args.broker}...", flush=True)
+    print(f"[OTA] Pushing MQTT trigger to {trigger_topic} on {broker}:{broker_port}...", flush=True)
     
     time.sleep(0.5)
     try:
         auth_dict = None
-        if args.user and args.password:
-            auth_dict = {'username': args.user, 'password': args.password}
-        publish.single(args.topic, payload="PRESS", hostname=args.broker, auth=auth_dict)
+        if user and password:
+            auth_dict = {'username': user, 'password': password}
+        publish.single(trigger_topic, payload="PRESS", hostname=broker, port=broker_port, auth=auth_dict)
     except Exception as e:
         print(f"[OTA] Failed to publish MQTT message: {e}", flush=True)
         server.shutdown()

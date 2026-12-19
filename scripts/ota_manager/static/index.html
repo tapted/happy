@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HAPPY OTA Manager</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>HAPPY OTA Manager</h1>
+      </div>
+      <div class="status-pills">
+        <span id="mqtt-pill" class="pill pill-muted">MQTT: connecting…</span>
+        <span id="sse-pill" class="pill pill-muted">Live: connecting…</span>
+        <span id="server-url-pill" class="pill pill-mono" title="Local OTA HTTP server URL">http://…</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-probe" class="btn btn-secondary" title="Probe all devices on TCP port 80">
+        Probe Wi-Fi
+      </button>
+      <button id="btn-push-all" class="btn btn-primary" title="Push compatible builds to all online devices">
+        Push All Compatible Online
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="section">
+      <div class="section-header">
+        <h2>Available Builds</h2>
+        <span id="builds-subtitle" class="muted">Watching build directories…</span>
+      </div>
+      <div id="builds-grid" class="builds-grid"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header devices-header">
+        <div class="devices-title">
+          <h2>Devices</h2>
+          <span id="device-count" class="count-badge">0</span>
+        </div>
+        <div class="filter-bar">
+          <input id="search-input" type="search" placeholder="Filter by name, ID, model, IP, project…" />
+          <div class="filter-chips" id="filter-chips">
+            <button class="chip active" data-filter="all">All</button>
+            <button class="chip" data-filter="online">Online</button>
+            <button class="chip" data-filter="ota">OTA</button>
+            <button class="chip" data-filter="compatible">Compatible</button>
+          </div>
+        </div>
+      </div>
+      <div id="devices-grid" class="devices-grid"></div>
+    </section>
+  </main>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3 id="modal-title">Update OTA Server URL?</h3>
+      <p id="modal-body" class="modal-body"></p>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-secondary">Cancel</button>
+        <button id="modal-confirm" class="btn btn-primary">Update &amp; Push</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
