@@ -27,7 +27,7 @@ struct LightState {
 // };
 // HAPPY::Entities::Light onboard_led("status_led", "Onboard LED", kLedCfg);
 // ```
-class Light : public PersistentEntity<Light, LightState> {
+class Light : public PersistentEntity<LightState> {
  public:
   struct Config {
     const char* icon = "mdi:led-strip-variant";

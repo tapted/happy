@@ -10,7 +10,7 @@ struct TimeState {
   uint8_t second_ = 0;
 };
 
-class Time : public PersistentEntity<Time, TimeState> {
+class Time : public PersistentEntity<TimeState> {
  public:
   struct Config {
     const char* icon = "mdi:alarm";

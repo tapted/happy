@@ -8,7 +8,7 @@ struct SwitchState {
   bool is_on = false;
 };
 
-class Switch : public PersistentEntity<Switch, SwitchState> {
+class Switch : public PersistentEntity<SwitchState> {
  public:
   struct Config {
     const char* icon = nullptr;          // HA provides a default switch icon

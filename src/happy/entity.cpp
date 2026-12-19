@@ -1,6 +1,7 @@
 #include "happy/entity.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 #include "espbase/nvs_store.hpp"
 #include "happy/device.hpp"
@@ -92,6 +93,22 @@ bool Entity::emit_with_base_config(sjson::Buffer& buffer, sjson::Builder& builde
 
   builder.add(base_doc);
   return device().emit_with(buffer, builder);
+}
+
+void PersistentEntityBase::load_state_blob(void* dest, size_t size) {
+  // If it exists, this overwrites the state. If not, it retains its constructor defaults.
+  load_nvs_blob(dest, size);
+  on_change();  // Unconditionally fire to broadcast initial state
+}
+
+void PersistentEntityBase::update_state_blob(void* dest, const void* src, size_t size) {
+  if (std::memcmp(dest, src, size) == 0) {
+    return;  // No change in state, do nothing
+  }
+  std::memcpy(dest, src, size);
+  save_nvs_blob(dest, size);
+  request_publish();
+  on_change();
 }
 
 }  // namespace HAPPY

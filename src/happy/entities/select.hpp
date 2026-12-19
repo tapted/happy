@@ -10,7 +10,7 @@ struct SelectState {
   size_t selected_option_index_ = 0;
 };
 
-class Select : public PersistentEntity<Select, SelectState> {
+class Select : public PersistentEntity<SelectState> {
  public:
   struct Config {
     const char* icon = "mdi:format-list-bulleted";

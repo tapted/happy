@@ -1,8 +1,8 @@
 #pragma once
 
 #include <atomic>
-#include <cstring>
 #include <string_view>
+#include <type_traits>
 
 #include "espbase/intrusive_list.hpp"
 
@@ -88,36 +88,37 @@ class Entity : public IntrusiveNode<Entity> {
   bool emit_with_base_config(sjson::Buffer& buffer, sjson::Builder& builder) const;
 };
 
+// Non-template base for PersistentEntity to keep NVS load/save/diff logic out of template
+// instantiations (compiled once in entity.cpp).
+class PersistentEntityBase : public Entity {
+ protected:
+  using Entity::Entity;
+
+  virtual void on_change() = 0;
+
+  void load_state_blob(void* dest, size_t size);
+  void update_state_blob(void* dest, const void* src, size_t size);
+};
+
 // PersistentEntity is a template class that extends Entity to provide automatic state persistence
-// using NVS (Non-Volatile Storage). It requires the derived class and a trivially copyable state
-// struct as template parameters. The state is automatically loaded from NVS during initialization
-// and can be saved back to NVS when needed.
-template <typename Derived, typename StateStruct>
-class PersistentEntity : public Entity {
+// using NVS (Non-Volatile Storage). It requires a trivially copyable state struct as its template
+// parameter. The state is automatically loaded from NVS during initialization and can be saved
+// back to NVS when needed.
+template <typename StateStruct>
+class PersistentEntity : public PersistentEntityBase {
+  static_assert(std::is_trivially_copyable_v<StateStruct>,
+                "PersistentEntity StateStruct must be a trivially copyable POD type.");
+
  public:
   const StateStruct& state() const { return state_; }
 
  protected:
-  using Entity::Entity;
+  using PersistentEntityBase::PersistentEntityBase;
 
-  void load() override {
-    static_assert(std::is_trivially_copyable_v<StateStruct>,
-                  "PersistentEntity StateStruct must be a trivially copyable POD type.");
+  void load() override { this->load_state_blob(&state_, sizeof(StateStruct)); }
 
-    // If it exists, this overwrites state_. If not, state_ retains its constructor defaults.
-    this->load_nvs_blob(&state_, sizeof(StateStruct));
-    this->on_change();  // Unconditionally fire to broadcast initial state
-  }
-  virtual void on_change() = 0;
-
-  void set_state(StateStruct new_state) {
-    if (std::memcmp(&state_, &new_state, sizeof(StateStruct)) == 0) {
-      return;  // No change in state, do nothing
-    }
-    state_ = new_state;
-    this->save_nvs_blob(&state_, sizeof(StateStruct));
-    this->request_publish();
-    this->on_change();
+  void set_state(const StateStruct& new_state) {
+    this->update_state_blob(&state_, &new_state, sizeof(StateStruct));
   }
 
  private:

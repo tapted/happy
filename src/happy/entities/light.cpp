@@ -7,7 +7,7 @@
 namespace HAPPY::Entities {
 
 Light::Light(const char* object_id, const char* name, const Config& config)
-    : PersistentEntity<Light, LightState>({
+    : PersistentEntity({
           .object_id = object_id,
           .name = name,
           .retain_state = true,
