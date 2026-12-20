@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string_view>
 #include <type_traits>
 
@@ -71,11 +73,36 @@ class Device {
   // Injects the HA "device" grouping block into an existing json.h builder
   bool emit_with(sjson::Buffer& buffer, sjson::Builder& builder) const;
 
+  // Observer interface for secondary transports (e.g. HTTP/SSE dashboard) that want live
+  // notifications without adding state or flag bits to Entity.
+  class Observer : public IntrusiveNode<Observer> {
+   public:
+    virtual ~Observer() = default;
+
+    // Invoked when an entity's state payload is serialized and published (either via MQTT or
+    // drained locally while MQTT is disconnected).
+    virtual void on_state_published(const Entity& /*entity*/, std::string_view /*state_topic*/,
+                                    std::string_view /*payload*/) {}
+
+    // Invoked when entities are dynamically registered or unregistered.
+    virtual void on_entities_changed() {}
+  };
+
   // --- Registry Implementation ---
   void register_entity(Entity* entity);
   void unregister_entity(Entity* entity);
   void republish_all();
   int publish(Entity& entity);
+
+  void add_observer(Observer* observer);
+  void remove_observer(Observer* observer);
+  bool has_observers() const { return observer_count_.load(std::memory_order_acquire) > 0; }
+
+  // Read-only access to registered entities. Callers on non-main-loop threads (e.g. httpd)
+  // must hold a lock on entities_mutex() while iterating.
+  const IntrusiveList<Entity>& entities() const { return entities_; }
+  IntrusiveList<Entity>& entities() { return entities_; }
+  static std::recursive_mutex& entities_mutex();
 
   virtual void poke() = 0;
 
@@ -86,8 +113,9 @@ class Device {
   // Initializes all entities and their topics. This should be called after the transport is ready.
   void begin();
 
-  // Parses JSON and routes it to the matching entity
-  void dispatch_command(std::string_view topic, std::string_view payload);
+  // Parses JSON and routes it to the matching entity. Returns true if a matching commandable
+  // entity handled the command.
+  bool dispatch_command(std::string_view topic, std::string_view payload);
 
   size_t entity_count() const;
 
@@ -96,9 +124,14 @@ class Device {
 
  protected:
   void reset_loaded() { loaded_ = false; }
+  void notify_state_published(const Entity& entity, std::string_view state_topic,
+                              std::string_view payload);
+  void notify_entities_changed();
 
   Config config_;
   IntrusiveList<Entity> entities_;
+  IntrusiveList<Observer> observers_;
+  std::atomic<uint32_t> observer_count_{0};
   bool loaded_ = false;
 };
 

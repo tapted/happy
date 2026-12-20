@@ -1,0 +1,17 @@
+{
+  "name": "happy-dashboard-spa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript + WebComponents SPA for HAPPY (Home Assistant Plus Plus) embedded HTTP dashboard",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev-server.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

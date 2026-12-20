@@ -21,7 +21,19 @@ esp_app_desc_t* esp_app_get_description() {
 
 namespace HAPPY {
 
+namespace {
+std::mutex& observers_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+}  // namespace
+
 const char* const Device::kStatusIdentifier = "status";
+
+std::recursive_mutex& Device::entities_mutex() {
+  static std::recursive_mutex mutex;
+  return mutex;
+}
 
 void Device::print_mac_chars(sjson::Printer& print) const {
   const MacAddress& m = MacAddress::mine();
@@ -74,17 +86,60 @@ bool Device::emit_with(sjson::Buffer& buffer, sjson::Builder& builder) const {
 }
 
 void Device::register_entity(HAPPY::Entity* entity) {
-  entities_.push_back(entity);
-  // Note: entity might not be fully initialized yet.
+  {
+    std::lock_guard<std::recursive_mutex> lock(entities_mutex());
+    entities_.push_back(entity);
+  }
+  // Note: entity might not be fully initialized yet; observers should defer reading state
+  // (e.g. notify connected clients to re-fetch snapshot asynchronously).
+  notify_entities_changed();
 }
 
 void Device::unregister_entity(HAPPY::Entity* entity) {
-  entities_.remove(entity);
+  {
+    std::lock_guard<std::recursive_mutex> lock(entities_mutex());
+    entities_.remove(entity);
+  }
+  notify_entities_changed();
 }
 
-size_t Device::entity_count() const { return entities_.size(); }
+void Device::add_observer(Observer* observer) {
+  if (!observer) return;
+  std::lock_guard<std::mutex> lock(observers_mutex());
+  if (!observers_.contains(observer)) {
+    observers_.push_back(observer);
+    observer_count_.fetch_add(1, std::memory_order_release);
+  }
+}
+
+void Device::remove_observer(Observer* observer) {
+  if (!observer) return;
+  std::lock_guard<std::mutex> lock(observers_mutex());
+  if (observers_.remove(observer)) {
+    observer_count_.fetch_sub(1, std::memory_order_release);
+  }
+}
+
+void Device::notify_state_published(const Entity& entity, std::string_view state_topic,
+                                    std::string_view payload) {
+  if (!has_observers()) return;
+  std::lock_guard<std::mutex> lock(observers_mutex());
+  observers_.for_each([&](Observer& obs) { obs.on_state_published(entity, state_topic, payload); });
+}
+
+void Device::notify_entities_changed() {
+  if (!has_observers()) return;
+  std::lock_guard<std::mutex> lock(observers_mutex());
+  observers_.for_each([](Observer& obs) { obs.on_entities_changed(); });
+}
+
+size_t Device::entity_count() const {
+  std::lock_guard<std::recursive_mutex> lock(entities_mutex());
+  return entities_.size();
+}
 
 void Device::republish_all() {
+  std::lock_guard<std::recursive_mutex> lock(entities_mutex());
   for (Entity& entity : entities_) {
     publish(entity);
   }
@@ -98,6 +153,7 @@ int Device::publish(Entity& entity) {
 void Device::load() {
   if (loaded_) return;
   loaded_ = true;
+  std::lock_guard<std::recursive_mutex> lock(entities_mutex());
   for (Entity& entity : entities_) {
     entity.load();
   }
@@ -107,9 +163,10 @@ void Device::begin() {
   load();
 }
 
-void Device::dispatch_command(std::string_view topic, std::string_view payload) {
+bool Device::dispatch_command(std::string_view topic, std::string_view payload) {
   sjson::StackBuffer<128> command_topic;
   sjson::Printer topic_printer(command_topic, /*escaped=*/false);
+  std::lock_guard<std::recursive_mutex> lock(entities_mutex());
   for (Entity& entity : entities_) {
     if (!entity.expects_commands()) continue;
     command_topic.reset();
@@ -118,9 +175,10 @@ void Device::dispatch_command(std::string_view topic, std::string_view payload) 
       entity.handle_command(payload);
       // Assume the command sender expects a state update, even if nothing changes.
       entity.request_publish();
-      return;  // Stop searching once routed
+      return true;  // Stop searching once routed
     }
   }
+  return false;
 }
 
 }  // namespace HAPPY

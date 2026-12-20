@@ -33,12 +33,15 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../espbase/emulated espbase_emul
 set(STACK_JSON_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../../managed_components/stack_json/src")
 
 add_executable(happy_tests
+    mocks/mock_httpd.cpp
     mocks/mock_mqtt.cpp
     entities/sensor_test.cpp
     entities/entities_test.cpp
     sensors/dht_sensor_test.cpp
+    transports/http_dashboard_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entity.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/transports/http_dashboard.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/transports/mqtt_device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/alarm.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/entities/button.cpp
@@ -54,10 +57,13 @@ add_executable(happy_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/happy/sensors/dht_sensor.cpp
     ${STACK_JSON_SRC}/stack_json/document.cpp
     ${STACK_JSON_SRC}/stack_json/buffer.cpp
+    ${STACK_JSON_SRC}/stack_json/chunked_buffer.cpp
     ${STACK_JSON_SRC}/stack_json/parser.cpp
     ${STACK_JSON_SRC}/stack_json/printer.cpp
     ${STACK_JSON_SRC}/stack_json/pretty_buffer.cpp
 )
+
+target_compile_definitions(happy_tests PRIVATE HAPPY_HTTP_DASHBOARD_NO_EMBED)
 
 target_include_directories(happy_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

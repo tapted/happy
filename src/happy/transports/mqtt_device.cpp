@@ -72,6 +72,9 @@ void MqttDevice::poke() {
 }
 
 bool MqttDevice::is_idle() const {
+  // 0. Not idle if not currently connected to the broker
+  if (!is_connected_.load(std::memory_order_acquire)) return false;
+
   // 1. Not idle if we are still booting and haven't queued our first discovery
   if (!initial_setup_complete_.load(std::memory_order_acquire)) return false;
 
@@ -79,6 +82,7 @@ bool MqttDevice::is_idle() const {
   if (pending_acks_.load(std::memory_order_acquire) > 0) return false;
 
   // 3. Not idle if any entity has data waiting to be pumped
+  std::lock_guard<std::recursive_mutex> entities_lock(entities_mutex());
   for (const Entity& entity : entities_) {
     if (entity.get_pending_flags() != 0) return false;
   }
@@ -114,9 +118,35 @@ void MqttDevice::pump_queue() {
   // full and the pump is waiting for an ACK to come back.
   pump_scheduled_.store(false, std::memory_order_release);
 
-  // If we are offline, abort entirely. The flags stay safely set on the entities.
+  // If we are offline, keep MQTT discovery/subscribe flags untouched, but drain FLAG_STATE
+  // for local observers (e.g. HttpDashboard) if any are attached. Safe because on_connected()
+  // unconditionally re-flags FLAG_STATE on every entity when MQTT connects.
   if (!is_connected_.load(std::memory_order_acquire)) {
     was_disconnected = true;
+    if (!has_observers()) {
+      return;
+    }
+
+    sjson::StackBuffer<128> topic;
+    sjson::Printer topic_printer(topic, /*escaped=*/false);
+
+    std::lock_guard<std::recursive_mutex> entities_lock(entities_mutex());
+    for (Entity& entity : entities_) {
+      if ((entity.get_pending_flags() & Entity::FLAG_STATE) == 0) continue;
+
+      entity.clear_flag(Entity::FLAG_STATE);
+      topic.reset();
+      buffer.reset();
+      entity.print_state_topic(topic_printer);
+
+      if (!entity.get_state_payload(buffer)) {
+        if (buffer.bad()) {
+          ESP_LOGW(TAG, "Failed to get state payload for topic: %s (too big?)", topic.c_str());
+          buffer.reset();
+        }
+      }
+      notify_state_published(entity, topic.view(), buffer.view());
+    }
     return;
   }
 
@@ -126,7 +156,7 @@ void MqttDevice::pump_queue() {
   if (was_disconnected) {
     print_unique_id(topic_printer, "");
     ESP_LOGI(TAG, "Connected to broker as %s. Pumping %zu entities.", topic.c_str(),
-             entities_.size());
+             entity_count());
     topic.reset();
     was_disconnected = false;
     have_logged_since_reconnected = false;
@@ -138,70 +168,76 @@ void MqttDevice::pump_queue() {
   constexpr int MAX_IN_FLIGHT = 2;
   int msg_id = 0;
 
-  for (Entity& entity : entities_) {
-    const uint8_t pending_flags = entity.get_pending_flags();
-    if (pending_flags == 0) continue;
+  {
+    std::lock_guard<std::recursive_mutex> entities_lock(entities_mutex());
+    for (Entity& entity : entities_) {
+      const uint8_t pending_flags = entity.get_pending_flags();
+      if (pending_flags == 0) continue;
 
-    // Block if the ACK window is full - we'll need to be poked!
-    if (pending_acks_.load(std::memory_order_acquire) >= MAX_IN_FLIGHT) break;
+      // Block if the ACK window is full - we'll need to be poked!
+      if (pending_acks_.load(std::memory_order_acquire) >= MAX_IN_FLIGHT) break;
 
-    topic.reset();
-    buffer.reset();
+      topic.reset();
+      buffer.reset();
 
-    if (pending_flags & Entity::FLAG_DISCOVERY) {
-      entity.print_discovery_topic(topic_printer);
-      if (!entity.get_discovery_payload(buffer)) {
-        ESP_LOGW(TAG, "Failed to get discovery payload for topic: %s (too big?)", topic.c_str());
-        continue;
-      }
-      msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 1, 1);
-      if (msg_id >= 0) {
-        entity.clear_flag(Entity::FLAG_DISCOVERY);
-        pending_acks_.fetch_add(1, std::memory_order_relaxed);
-      }
-
-    } else if (pending_flags & Entity::FLAG_SUBSCRIBE) {
-      entity.print_command_topic(topic_printer);
-      msg_id = esp_mqtt_client_subscribe_single(client_, topic.c_str(), 1);
-      if (msg_id >= 0) {
-        entity.clear_flag(Entity::FLAG_SUBSCRIBE);
-        pending_acks_.fetch_add(1, std::memory_order_relaxed);
-        ESP_LOGI(TAG, "Subscribed to topic: %s", topic.c_str());
-      } else if (msg_id == -2) {
-        ESP_LOGW(TAG, "Outbox full. Failed to subscribe to topic: %s", topic.c_str());
-      } else if (msg_id == -1) {
-        ESP_LOGW(TAG, "Failed to subscribe to topic: %s", topic.c_str());
-      }
-
-    } else if (pending_flags & Entity::FLAG_STATE) {
-      // Clear First. If state changes after reading here, we'll read it again on the next pump.
-      entity.clear_flag(Entity::FLAG_STATE);
-
-      entity.print_state_topic(topic_printer);
-      int qos = entity.get_state_qos();
-      int retain = entity.get_state_retain();
-
-      if (!entity.get_state_payload(buffer)) {
-        if (buffer.bad()) {
-          ESP_LOGW(TAG, "Failed to get state payload for topic: %s (too big?)", topic.c_str());
-          buffer.reset();  // Clear the buffer so we don't send garbage.
+      if (pending_flags & Entity::FLAG_DISCOVERY) {
+        entity.print_discovery_topic(topic_printer);
+        if (!entity.get_discovery_payload(buffer)) {
+          ESP_LOGW(TAG, "Failed to get discovery payload for topic: %s (too big?)", topic.c_str());
+          continue;
         }
-      }
-
-      if (qos > 0) {
-        // --- CRITICAL STATE (QoS 1) ---
-        // Puts it in the sliding window. Must receive an ACK.
-        msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), qos, retain);
+        msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 1, 1);
         if (msg_id >= 0) {
+          entity.clear_flag(Entity::FLAG_DISCOVERY);
           pending_acks_.fetch_add(1, std::memory_order_relaxed);
-        } else {
-          // Send failed! Put the flag back so we try again next time.
-          entity.set_flag(Entity::FLAG_STATE);
         }
-      } else {
-        // --- EPHEMERAL TELEMETRY (QoS 0) ---
-        // Fire and forget (flag remains cleared regardless).
-        msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 0, 0);
+
+      } else if (pending_flags & Entity::FLAG_SUBSCRIBE) {
+        entity.print_command_topic(topic_printer);
+        msg_id = esp_mqtt_client_subscribe_single(client_, topic.c_str(), 1);
+        if (msg_id >= 0) {
+          entity.clear_flag(Entity::FLAG_SUBSCRIBE);
+          pending_acks_.fetch_add(1, std::memory_order_relaxed);
+          ESP_LOGI(TAG, "Subscribed to topic: %s", topic.c_str());
+        } else if (msg_id == -2) {
+          ESP_LOGW(TAG, "Outbox full. Failed to subscribe to topic: %s", topic.c_str());
+        } else if (msg_id == -1) {
+          ESP_LOGW(TAG, "Failed to subscribe to topic: %s", topic.c_str());
+        }
+
+      } else if (pending_flags & Entity::FLAG_STATE) {
+        // Clear First. If state changes after reading here, we'll read it again on the next pump.
+        entity.clear_flag(Entity::FLAG_STATE);
+
+        entity.print_state_topic(topic_printer);
+        int qos = entity.get_state_qos();
+        int retain = entity.get_state_retain();
+
+        if (!entity.get_state_payload(buffer)) {
+          if (buffer.bad()) {
+            ESP_LOGW(TAG, "Failed to get state payload for topic: %s (too big?)", topic.c_str());
+            buffer.reset();  // Clear the buffer so we don't send garbage.
+          }
+        }
+
+        // Notify local observers with the exact serialized payload (avoids double sensor reads).
+        notify_state_published(entity, topic.view(), buffer.view());
+
+        if (qos > 0) {
+          // --- CRITICAL STATE (QoS 1) ---
+          // Puts it in the sliding window. Must receive an ACK.
+          msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), qos, retain);
+          if (msg_id >= 0) {
+            pending_acks_.fetch_add(1, std::memory_order_relaxed);
+          } else {
+            // Send failed! Put the flag back so we try again next time.
+            entity.set_flag(Entity::FLAG_STATE);
+          }
+        } else {
+          // --- EPHEMERAL TELEMETRY (QoS 0) ---
+          // Fire and forget (flag remains cleared regardless).
+          msg_id = mqtt_enqueue(topic.c_str(), buffer.c_str(), 0, 0);
+        }
       }
     }
   }
@@ -233,6 +269,7 @@ void MqttDevice::handle_event(int32_t event_id, esp_mqtt_event_handle_t event) {
       break;
 
     case MQTT_EVENT_BEFORE_CONNECT:
+    case MQTT_EVENT_KEEPALIVE:
       // Safe to ignore, just noise.
       break;
 
@@ -283,9 +320,12 @@ void MqttDevice::handle_event(int32_t event_id, esp_mqtt_event_handle_t event) {
 
 void MqttDevice::on_connected() {
   // 1. Flag everything for setup
-  for (Entity& entity : entities_) {
-    entity.request_discovery();
-    entity.request_publish();  // Ensure the latest state is sent on boot
+  {
+    std::lock_guard<std::recursive_mutex> entities_lock(entities_mutex());
+    for (Entity& entity : entities_) {
+      entity.request_discovery();
+      entity.request_publish();  // Ensure the latest state is sent on boot
+    }
   }
 
   // 2. The entities now hold the lock via their bitfields.

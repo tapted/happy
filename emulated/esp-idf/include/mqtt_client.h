@@ -23,6 +23,7 @@ typedef enum {
   MQTT_EVENT_BEFORE_CONNECT,
   MQTT_EVENT_DELETED,
   MQTT_USER_EVENT,
+  MQTT_EVENT_KEEPALIVE,
 } esp_mqtt_event_id_t;
 
 typedef struct esp_mqtt_event_t {
