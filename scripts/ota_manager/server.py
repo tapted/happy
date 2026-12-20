@@ -116,6 +116,10 @@ class OtaManagerHandler(BaseHTTPRequestHandler):
             self._serve_static("index.html")
             return
 
+        if path == "/favicon.ico":
+            self._serve_static("favicon.svg")
+            return
+
         if path.startswith("/static/"):
             rel = path[len("/static/"):]
             self._serve_static(rel)

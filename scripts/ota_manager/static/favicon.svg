@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <filter id="neon" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded dark badge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#glow)" stroke-width="2.5"/>
+
+  <!-- Subtle outer radar/signal ring -->
+  <circle cx="32" cy="34" r="21" fill="none" stroke="#38bdf8" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+  <!-- Radiating OTA wireless arcs -->
+  <g fill="none" stroke="url(#glow)" stroke-linecap="round" filter="url(#neon)">
+    <path d="M 18 22 A 19 19 0 0 1 46 22" stroke-width="3"/>
+    <path d="M 23 27 A 12 12 0 0 1 41 27" stroke-width="2.6" stroke-opacity="0.85"/>
+  </g>
+
+  <!-- Chip / puck base + upward flash arrow -->
+  <g filter="url(#neon)">
+    <path d="M 32 23 L 42 35 H 36 V 47 H 28 V 35 H 22 Z" fill="url(#glow)"/>
+  </g>
+
+  <!-- Status LED bar at bottom -->
+  <rect x="21" y="51" width="22" height="3.2" rx="1.6" fill="#22c55e"/>
+</svg>
