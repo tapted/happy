@@ -23,11 +23,6 @@ set(HAPPY_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/happy_generated")
 set(HAPPY_DASHBOARD_GZ_OUT "${HAPPY_GEN_DIR}/dashboard.html.gz")
 file(MAKE_DIRECTORY "${HAPPY_GEN_DIR}")
 
-set(HAPPY_OPTIONAL_REQUIRES "")
-if("dht" IN_LIST BUILD_COMPONENTS)
-    list(APPEND HAPPY_OPTIONAL_REQUIRES dht)
-endif()
-
 idf_component_register(
     SRCS ${HAPPY_SRCS}
     INCLUDE_DIRS "src"
@@ -51,12 +46,12 @@ idf_component_register(
         mqtt
         stack_json
         vfs
-        ${HAPPY_OPTIONAL_REQUIRES}
     EMBED_FILES "${HAPPY_DASHBOARD_GZ_OUT}"
 )
 
 # Build the TypeScript WebComponents SPA into ${CMAKE_CURRENT_BINARY_DIR} via esbuild
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    idf_component_optional_requires(PRIVATE esp-idf-lib__dht dht)
     find_program(HAPPY_NODE_EXE NAMES node)
     if(NOT HAPPY_NODE_EXE)
         message(FATAL_ERROR "Node.js is required to build the HAPPY web dashboard SPA.")
