@@ -1,15 +1,15 @@
+#if defined(HAPPY_HAS_DHT) || defined(HAPPY_DHT_MOCK)
+
 #include "happy/sensors/dht_sensor.hpp"
 
 #include <algorithm>
 #include <esp_log.h>
 #include <esp_timer.h>
 
-#if __has_include(<dht.h>)
+#if defined(HAPPY_HAS_DHT)
 #include <dht.h>
 
 #include "espbase/pm_lock.hpp"
-#else
-#pragma message("Install esp-idf-lib/dht to use DHT sensors")
 #endif
 
 #ifndef ESP_ERR_INVALID_RESPONSE
@@ -106,7 +106,7 @@ bool DhtSensorReader::refresh() {
   }
 
   EspResult<DHTReading> DhtSensorReader::read() {
-#if __has_include(<dht.h>)
+#if defined(HAPPY_HAS_DHT)
     DHTReading reading = {};
     dht_sensor_type_t type;
     switch (type_) {
@@ -145,3 +145,5 @@ bool DhtSensorReader::refresh() {
   }
 
 }  // namespace HAPPY::Sensors
+
+#endif  // defined(HAPPY_HAS_DHT) || defined(HAPPY_DHT_MOCK)

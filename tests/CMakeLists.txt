@@ -63,7 +63,10 @@ add_executable(happy_tests
     ${STACK_JSON_SRC}/stack_json/pretty_buffer.cpp
 )
 
-target_compile_definitions(happy_tests PRIVATE HAPPY_HTTP_DASHBOARD_NO_EMBED)
+target_compile_definitions(happy_tests PRIVATE
+    HAPPY_HTTP_DASHBOARD_NO_EMBED
+    HAPPY_DHT_MOCK
+)
 
 target_include_directories(happy_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

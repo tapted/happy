@@ -1,5 +1,9 @@
 #pragma once
 
+#if !defined(HAPPY_HAS_DHT) && !defined(HAPPY_DHT_MOCK)
+#error "DhtSensorReader requires the esp-idf-lib/dht component (add `esp-idf-lib/dht` to idf_component.yml)."
+#endif
+
 #include <cstdint>
 #include <driver/gpio.h>
 
