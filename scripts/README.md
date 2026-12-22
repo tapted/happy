@@ -3,7 +3,7 @@
 This library includes two local Over-The-Air (OTA) development tools:
 
 - **`ota_push.py`** (`idf.py ota`): One-shot CLI build & push for quick terminal updates.
-- **`ota_manager/`** (`idf.py ota_manager`): Persistent local web dashboard & multi-preset OTA server
+- **`ota_manager/`** (VS Code task / standalone script): Persistent local web dashboard & multi-preset OTA server
   that scrapes MQTT for all devices, shows live diagnostics & Wi-Fi reachability, watches all
   `CMakePresets.json` builds, and provides 1-click pushes with live progress bars and `Open Logs`.
 
@@ -182,29 +182,47 @@ Target resolution follows this order:
 
 ## 🖥️ Persistent Web Dashboard (`ota_manager`)
 
-For managing multiple devices or iterating across presets, add the `ota_manager` target alongside
-`ota` in your root `CMakeLists.txt`:
-
-```cmake
-add_custom_target(ota_manager
-    COMMAND "${_OTA_PYTHON}" -u "${CMAKE_SOURCE_DIR}/deps/happy/scripts/ota_manager/cli.py"
-        --project-name "${CMAKE_PROJECT_NAME}"
-        --bin "${CMAKE_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin"
-        --project "${OTA_PROJECT_NAME}"
-        --base-version "${PROJECT_VER}"
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-    COMMENT "Starting HAPPY OTA Manager dashboard..."
-    USES_TERMINAL
-)
-```
-
-Launch it with:
+For managing multiple devices or iterating across presets, run `ota_manager` directly via Python
+rather than as a CMake/Ninja target — a long-running Ninja target holds the `build/<preset>/` lock
+and blocks parallel `idf.py build` runs.
 
 ```bash
-idf.py ota_manager
-# Or with a preset:
-idf.py --preset default ota_manager
+python -u deps/happy/scripts/ota_manager/cli.py --project-name <cmake_project_name>
 ```
+
+### VS Code Integration (Recommended)
+
+VS Code only discovers `tasks.json` in the parent workspace's `.vscode/` directory (not inside
+submodules). Add a dedicated background task to your project's `.vscode/tasks.json` so it runs in
+its own VS Code terminal with zero Ninja lock:
+
+```json
+{
+  "label": "OTA Manager",
+  "type": "shell",
+  "command": "python",
+  "args": [
+    "-u",
+    "${workspaceFolder}/deps/happy/scripts/ota_manager/cli.py",
+    "--project-name",
+    "my_project"
+  ],
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "isBackground": true,
+  "problemMatcher": [],
+  "presentation": {
+    "reveal": "always",
+    "panel": "dedicated",
+    "showReuseMessage": false,
+    "clear": true
+  }
+}
+```
+
+*(On Windows with EIM, point `"command"` to a small `scripts/ota_manager.ps1` wrapper that resolves
+your ESP-IDF Python venv automatically so the task works without activating an IDF shell first.)*
 
 - Opens `http://localhost:8032/` in your default browser (if already running on port `8032`, it
   detects the existing instance and simply opens the tab).
