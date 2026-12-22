@@ -16,8 +16,8 @@ esp_app_desc_t* esp_app_get_description() {
 #include <esp_log.h>
 
 #include "espbase/mac_address.hpp"
-#include "stack_json/json.hpp"
 #include "happy/entity.hpp"
+#include "stack_json/json.hpp"
 
 namespace HAPPY {
 
@@ -27,8 +27,6 @@ std::mutex& observers_mutex() {
   return mutex;
 }
 }  // namespace
-
-const char* const Device::kStatusIdentifier = "status";
 
 std::recursive_mutex& Device::entities_mutex() {
   static std::recursive_mutex mutex;
@@ -62,25 +60,24 @@ void Device::print_unique_id(sjson::Printer& print, const char* object_id, char 
 bool Device::emit_with(sjson::Buffer& buffer, sjson::Builder& builder) const {
   const char* sw_ver = config_.sw_version ? config_.sw_version : esp_app_get_description()->version;
   auto device = path("device");
-  auto doc = stack_json(
-      node(device("identifiers"), stack_array([&](sjson::Printer& print) {
-             print.write(config_.identifiers);
-             if (config_.append_mac_chars > 0) {
-               print.write('_');
-               print_mac_chars(print);
-             }
-           })),
-      node(device("name"),
-           [&](sjson::Printer& print) {
-             if (config_.append_mac_chars > 0) {
-               print_mac_chars(print);
-               print.write(' ');
-             }
-             print.write(config_.name);
-           }),
-      node_if(device("manufacturer"), config_.manufacturer),  //
-      node_if(device("model"), config_.model),                //
-      node(device("sw_version"), sw_ver));
+  auto doc = stack_json(node(device("identifiers"), stack_array([&](sjson::Printer& print) {
+                               print.write(config_.identifiers);
+                               if (config_.append_mac_chars > 0) {
+                                 print.write('_');
+                                 print_mac_chars(print);
+                               }
+                             })),
+                        node(device("name"),
+                             [&](sjson::Printer& print) {
+                               if (config_.append_mac_chars > 0) {
+                                 print_mac_chars(print);
+                                 print.write(' ');
+                               }
+                               print.write(config_.name);
+                             }),
+                        node_if(device("manufacturer"), config_.manufacturer),  //
+                        node_if(device("model"), config_.model),                //
+                        node(device("sw_version"), sw_ver));
   builder.add(doc);
   return builder.emit(buffer);
 }

@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <mutex>
 #include <string_view>
-#include <type_traits>
 
 #include "espbase/intrusive_list.hpp"
 
@@ -45,7 +44,7 @@ inline Device& device() {
 // ```
 class Device {
  public:
-  static const char* const kStatusIdentifier;
+  static constexpr char kStatusIdentifier[] = "status";
 
   struct Config {
     const char* identifiers;
@@ -139,13 +138,13 @@ class Device {
 
 // Defines the binary's single global Device instance and enforces constant initialization
 // (preventing static initialization order issues when static Entities register themselves).
-#define HAPPY_DEFINE_DEVICE(VarName, DeviceType, ...)                         \
-  constinit DeviceType VarName{__VA_ARGS__};                                  \
-  namespace HAPPY::detail {                                                   \
-  static_assert(std::is_base_of_v<::HAPPY::Device, DeviceType>,               \
-                "DeviceType must derive from HAPPY::Device");                 \
-  ::HAPPY::Device& happy_device_not_defined_use_HAPPY_DEFINE_DEVICE() {       \
-    return VarName;                                                           \
-  }                                                                           \
-  }                                                                           \
+#define HAPPY_DEFINE_DEVICE(VarName, DeviceType, ...)                   \
+  constinit DeviceType VarName{__VA_ARGS__};                            \
+  namespace HAPPY::detail {                                             \
+  static_assert(std::is_base_of_v<::HAPPY::Device, DeviceType>,         \
+                "DeviceType must derive from HAPPY::Device");           \
+  ::HAPPY::Device& happy_device_not_defined_use_HAPPY_DEFINE_DEVICE() { \
+    return VarName;                                                     \
+  }                                                                     \
+  }                                                                     \
   static_assert(true)
