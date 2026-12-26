@@ -1,3 +1,4 @@
+import { setSlValue } from '../../sl-helpers.ts';
 import { HappyBaseCard } from './base-card.ts';
 
 type SlInput = HTMLElement & { value: string };
@@ -48,7 +49,7 @@ export class HappyTextCard extends HappyBaseCard {
 
   protected updateView(): void {
     if (!this.dirty) {
-      this.inputEl.value = this.entity.rawState;
+      setSlValue(this.inputEl, this.entity.rawState);
       this.saveBtn.disabled = true;
     }
   }

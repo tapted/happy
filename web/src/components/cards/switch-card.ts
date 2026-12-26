@@ -1,4 +1,5 @@
 import { formatRelativeTime } from '../../formatters.ts';
+import { setSlChecked } from '../../sl-helpers.ts';
 import { HappyBaseCard } from './base-card.ts';
 
 type SlSwitch = HTMLElement & { checked: boolean };
@@ -33,7 +34,7 @@ export class HappySwitchCard extends HappyBaseCard {
   protected updateView(): void {
     const isOn = this.entity.rawState.trim().toUpperCase() === 'ON';
     this.syncing = true;
-    this.switchEl.checked = isOn;
+    setSlChecked(this.switchEl, isOn);
     this.syncing = false;
     this.iconWrap.dataset.active = String(isOn);
     this.stateLabel.textContent = isOn ? 'On' : 'Off';

@@ -1,4 +1,5 @@
 import { hexToRgb, rgbToHex } from '../../formatters.ts';
+import { setSlChecked, setSlSelectValue, setSlValue } from '../../sl-helpers.ts';
 import type { LightStatePayload } from '../../types.ts';
 import { HappyBaseCard } from './base-card.ts';
 
@@ -126,11 +127,11 @@ export class HappyLightCard extends HappyBaseCard {
 
     const isOn = this.parsedState.state === 'ON';
     this.syncing = true;
-    this.powerEl.checked = isOn;
+    setSlChecked(this.powerEl, isOn);
     this.iconWrap.dataset.active = String(isOn);
 
     if (this.brightnessEl && typeof this.parsedState.brightness === 'number') {
-      this.brightnessEl.value = this.parsedState.brightness;
+      setSlValue(this.brightnessEl, this.parsedState.brightness);
       if (this.brightnessValEl) {
         this.brightnessValEl.textContent = `${Math.round((this.parsedState.brightness / 255) * 100)}%`;
       }
@@ -139,7 +140,7 @@ export class HappyLightCard extends HappyBaseCard {
     if (this.colorEl && this.parsedState.color) {
       const { r, g, b } = this.parsedState.color;
       const hex = rgbToHex(r, g, b);
-      this.colorEl.value = hex;
+      setSlValue(this.colorEl, hex);
       if (isOn) {
         this.iconWrap.style.background = `rgba(${r}, ${g}, ${b}, 0.22)`;
         this.iconWrap.style.color = hex;
@@ -152,7 +153,7 @@ export class HappyLightCard extends HappyBaseCard {
     if (this.effectEl && this.parsedState.effect) {
       const effects = this.entity.discovery.effect_list ?? [];
       const idx = effects.indexOf(this.parsedState.effect);
-      this.effectEl.value = idx >= 0 ? String(idx) : '';
+      setSlSelectValue(this.effectEl, idx >= 0 ? String(idx) : '');
     }
     this.syncing = false;
   }

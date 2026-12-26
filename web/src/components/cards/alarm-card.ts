@@ -10,6 +10,7 @@ import {
   parseTimeHms,
   type AlarmComposite,
 } from '../../composites.ts';
+import { setSlChecked, setSlSelectValue } from '../../sl-helpers.ts';
 import type { DashboardStore } from '../../store.ts';
 
 type SlSwitch = HTMLElement & { checked: boolean };
@@ -374,7 +375,7 @@ export class HappyAlarmCard extends HTMLElement {
     this.scheduleEl.textContent = describeDayMask(days);
 
     this.syncing = true;
-    this.armedSwitch.checked = isArmed;
+    setSlChecked(this.armedSwitch, isArmed);
 
     if (!this.timeDirty) {
       const hms = parseTimeHms(this.alarm.time.rawState);
@@ -407,7 +408,7 @@ export class HappyAlarmCard extends HTMLElement {
 
     if (this.toneSelectEl && this.alarm.tone) {
       const idx = this.toneOptions.indexOf(this.alarm.tone.rawState);
-      this.toneSelectEl.value = idx >= 0 ? String(idx) : '';
+      setSlSelectValue(this.toneSelectEl, idx >= 0 ? String(idx) : '');
     }
 
     this.toneRowEl.classList.toggle('happy-hidden', !this.toneSelectEl && !this.testBtnEl);

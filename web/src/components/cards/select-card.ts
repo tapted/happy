@@ -1,3 +1,4 @@
+import { setSlSelectValue } from '../../sl-helpers.ts';
 import { HappyBaseCard } from './base-card.ts';
 
 type SlSelect = HTMLElement & { value: string };
@@ -39,7 +40,7 @@ export class HappySelectCard extends HappyBaseCard {
   protected updateView(): void {
     const idx = this.options.indexOf(this.entity.rawState);
     this.syncing = true;
-    this.selectEl.value = idx >= 0 ? String(idx) : '';
+    setSlSelectValue(this.selectEl, idx >= 0 ? String(idx) : '');
     this.syncing = false;
   }
 }
