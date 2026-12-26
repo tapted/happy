@@ -1,5 +1,12 @@
+import {
+  describeDayMask,
+  detectAlarmComposites,
+  parseDayMaskDays,
+  type AlarmComposite,
+} from '../composites.ts';
 import { DashboardStore } from '../store.ts';
 import type { ConnectionStatus, EntityModel, SectionKind } from '../types.ts';
+import type { HappyAlarmCard } from './cards/alarm-card.ts';
 import type { HappyBaseCard } from './cards/base-card.ts';
 import { createCardForDomain } from './cards/card-registry.ts';
 import type { HappyChartModal } from './happy-chart-modal.ts';
@@ -21,6 +28,8 @@ const THEME_STORAGE_KEY = 'happy-dashboard-theme';
 export class HappyDashboard extends HTMLElement {
   private readonly store = new DashboardStore();
   private readonly cardsById = new Map<string, { domain: string; el: HappyBaseCard }>();
+  private readonly alarmCardsByKey = new Map<string, { alarm: AlarmComposite; el: HappyAlarmCard }>();
+  private readonly entityIdToAlarmKey = new Map<string, string>();
   private filterQuery = '';
   private tickTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -156,6 +165,12 @@ export class HappyDashboard extends HTMLElement {
     this.store.addEventListener('snapshot', () => this.renderSnapshot());
     this.store.addEventListener('entity-update', (ev) => {
       const entity = (ev as CustomEvent<EntityModel>).detail;
+      const alarmKey = this.entityIdToAlarmKey.get(entity.id);
+      if (alarmKey) {
+        const alarmEntry = this.alarmCardsByKey.get(alarmKey);
+        if (alarmEntry) alarmEntry.el.refreshFromStore();
+        return;
+      }
       const entry = this.cardsById.get(entity.id);
       if (entry) {
         entry.el.updateEntity(entity);
@@ -233,9 +248,29 @@ export class HappyDashboard extends HTMLElement {
     }
 
     const entities = this.store.entities;
-    const activeIds = new Set(entities.map((e) => e.id));
+    const { alarms, consumedEntityIds } = detectAlarmComposites(entities);
+
+    // Map constituent entity IDs -> alarm composite key for live SSE updates
+    this.entityIdToAlarmKey.clear();
+    const activeAlarmKeys = new Set<string>();
+    for (const alarm of alarms) {
+      activeAlarmKeys.add(alarm.key);
+      for (const id of alarm.memberIds) {
+        this.entityIdToAlarmKey.set(id, alarm.key);
+      }
+    }
+    for (const [key, entry] of this.alarmCardsByKey.entries()) {
+      if (!activeAlarmKeys.has(key)) {
+        entry.el.remove();
+        this.alarmCardsByKey.delete(key);
+      }
+    }
+
+    const activeStandaloneIds = new Set(
+      entities.filter((e) => !consumedEntityIds.has(e.id)).map((e) => e.id),
+    );
     for (const [id, entry] of this.cardsById.entries()) {
-      if (!activeIds.has(id)) {
+      if (!activeStandaloneIds.has(id)) {
         entry.el.remove();
         this.cardsById.delete(id);
       }
@@ -247,10 +282,49 @@ export class HappyDashboard extends HTMLElement {
       ['diagnostics', []],
     ]);
     for (const entity of entities) {
+      if (consumedEntityIds.has(entity.id)) continue;
       bySection.get(entity.section)!.push(entity);
     }
 
     this.sectionsHostEl.innerHTML = '';
+
+    // Dedicated Alarms section when one or more AlarmController composites are present
+    if (alarms.length > 0) {
+      const secEl = document.createElement('section');
+      secEl.className = 'happy-section';
+      secEl.dataset.section = 'alarms';
+
+      const hdr = document.createElement('div');
+      hdr.className = 'happy-section-header';
+      hdr.innerHTML = `
+        <h2 class="happy-section-title">
+          <iconify-icon icon="mdi:alarm-multiple"></iconify-icon>
+          <span>Alarms</span>
+        </h2>
+        <span class="happy-section-count" data-role="count">${alarms.length}</span>
+      `;
+
+      const grid = document.createElement('div');
+      grid.className = 'happy-grid happy-grid--alarms';
+
+      for (const alarm of alarms) {
+        let entry = this.alarmCardsByKey.get(alarm.key);
+        if (!entry) {
+          const el = document.createElement('happy-alarm-card') as HappyAlarmCard;
+          entry = { alarm, el };
+          this.alarmCardsByKey.set(alarm.key, entry);
+        } else {
+          entry.alarm = alarm;
+        }
+        entry.el.dataset.alarmKey = alarm.key;
+        entry.el.setAlarm(alarm, this.store);
+        grid.appendChild(entry.el);
+      }
+
+      secEl.append(hdr, grid);
+      this.sectionsHostEl.appendChild(secEl);
+    }
+
     for (const meta of SECTIONS) {
       const list = bySection.get(meta.kind)!;
       if (list.length === 0) continue;
@@ -289,7 +363,10 @@ export class HappyDashboard extends HTMLElement {
     }
 
     const chartableCount = entities.filter((e) => e.isNumeric).length;
-    this.summaryEl.textContent = `${entities.length} entities · ${chartableCount} live charts`;
+    const summaryParts = [`${entities.length} entities`];
+    if (alarms.length > 0) summaryParts.push(`${alarms.length} ${alarms.length === 1 ? 'alarm' : 'alarms'}`);
+    summaryParts.push(`${chartableCount} live charts`);
+    this.summaryEl.textContent = summaryParts.join(' · ');
     this.applyFilter();
   }
 
@@ -299,6 +376,24 @@ export class HappyDashboard extends HTMLElement {
 
     for (const secEl of Array.from(this.sectionsHostEl.querySelectorAll<HTMLElement>('.happy-section'))) {
       let visibleInSection = 0;
+
+      const alarmCards = Array.from(secEl.querySelectorAll<HTMLElement>('[data-alarm-key]'));
+      for (const card of alarmCards) {
+        const entry = this.alarmCardsByKey.get(card.dataset.alarmKey ?? '');
+        const alarm = entry?.alarm;
+        const scheduleText = alarm ? describeDayMask(parseDayMaskDays(alarm.dayMask.rawState)) : '';
+        const match =
+          !q ||
+          !alarm ||
+          alarm.title.toLowerCase().includes(q) ||
+          alarm.key.toLowerCase().includes(q) ||
+          'alarm'.includes(q) ||
+          scheduleText.toLowerCase().includes(q) ||
+          (alarm.tone?.rawState ?? '').toLowerCase().includes(q);
+        card.classList.toggle('happy-hidden', !match);
+        if (match) visibleInSection++;
+      }
+
       const cards = Array.from(secEl.querySelectorAll<HTMLElement>('[data-entity-id]'));
       for (const card of cards) {
         const entity = this.store.getEntity(card.dataset.entityId ?? '');
